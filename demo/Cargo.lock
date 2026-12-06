@@ -1038,7 +1038,7 @@ dependencies = [
 
 [[package]]
 name = "diotypst"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "dioxus",
@@ -5376,7 +5376,7 @@ dependencies = [
 
 [[package]]
 name = "typst-embed"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "thiserror 2.0.18",
@@ -5597,7 +5597,7 @@ dependencies = [
 
 [[package]]
 name = "typst-package-source"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "env_proxy",
  "flate2",

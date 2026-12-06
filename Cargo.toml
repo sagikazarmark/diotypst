@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT OR Apache-2.0"
@@ -11,8 +11,8 @@ repository = "https://github.com/sagikazarmark/diotypst"
 homepage = "https://github.com/sagikazarmark/diotypst"
 
 [workspace.dependencies]
-typst-embed = { path = "crates/typst-embed", version = "0.1.0", default-features = false }
-typst-package-source = { path = "crates/typst-package-source", version = "0.1.0" }
+typst-embed = { path = "crates/typst-embed", version = "0.2.0", default-features = false }
+typst-package-source = { path = "crates/typst-package-source", version = "0.2.0" }
 
 pollster = "1.0"
 serde = { version = "1", features = ["derive", "rc"] }
