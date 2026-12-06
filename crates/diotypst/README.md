@@ -455,11 +455,12 @@ The route accepts a `ServerRenderRequest` containing a Typst Project, a Render E
 
 The [demo](https://github.com/sagikazarmark/diotypst/tree/main/demo) is a Dioxus app that shows the headless API in a UI shell. The web build renders semantic HTML through an explicit Render Now action or an opt-in debounced live preview, then prepares client-side PDF and Page Image Archive downloads. The server build posts Typst Project input to a Server Render Route for PDF and Page Image Archive downloads. It deploys as a Cloudflare Worker serving the static SPA plus the package proxy.
 
+From the repository root, in its devenv shell:
+
 ```bash
+just demo-fonts
+just demo-css
 cd demo
-npm ci
-npm run build
-dagger call assets fonts export --path ./public/fonts
 dx serve --fullstack \
   @client --platform web --no-default-features --features web \
   @server --platform server --no-default-features --features server

@@ -1,6 +1,6 @@
 # diotypst
 
-[![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/sagikazarmark/diotypst/dagger.yaml?style=flat-square)](https://github.com/sagikazarmark/diotypst/actions/workflows/dagger.yaml)
+[![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/sagikazarmark/diotypst/ci.yaml?style=flat-square)](https://github.com/sagikazarmark/diotypst/actions/workflows/ci.yaml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/sagikazarmark/diotypst/badge?style=flat-square)](https://securityscorecards.dev/viewer/?uri=github.com/sagikazarmark/diotypst)
 [![crates.io](https://img.shields.io/crates/v/diotypst?style=flat-square)](https://crates.io/crates/diotypst)
 [![docs.rs](https://img.shields.io/docsrs/diotypst?style=flat-square)](https://docs.rs/diotypst)
@@ -45,16 +45,21 @@ rendering example.
 
 ## Development
 
-Minimum verification:
+The `devenv` shell supplies the toolchain. CI runs the [`just`](https://just.systems)
+recipes in the `justfile` inside it, against the locked dependency set; `just ci` runs the
+same checks locally:
 
-- `cargo fmt --all -- --check`
-- `cargo clippy --workspace --all-targets --all-features -- -D warnings`
-- `cargo test --workspace --all-features`
+- `just fmt`, `just clippy`, `just test`, `just package` (`cargo publish --dry-run`) and
+  `just doc` for this workspace (the `CI` workflow)
+- `just demo-test`, `just demo-build` and `just demo-build-fullstack` for the `demo/`
+  workspace (the `Demo` workflow)
 
-Or run the same checks in a container with [Dagger](https://dagger.io), exactly as CI
-does:
+Pushes to `main` also deploy the demo, and pull requests from this repository get a preview.
 
-- `dagger check`: from the repo root for the workspace, or from `demo/` for the demo app
+Releases are cut from `main` by dispatching the `Release` workflow, with an exact version
+or a patch, minor, or major bump: it bumps the shared workspace version with
+[`cargo-release`](https://github.com/crate-ci/cargo-release), pushes the release commit,
+publishes the crates to crates.io, and creates the `v{version}` tag with its GitHub release.
 
 ## License
 

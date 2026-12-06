@@ -58,62 +58,51 @@ PDF and Page Image Archive downloads.
 ## Prerequisites
 
 The root devenv shell supplies Rust 1.98, the `wasm32-unknown-unknown` target,
-npm, Dagger, and a wasm-capable LLVM Clang. Install Dioxus CLI 0.7.9 separately;
-without devenv, install the other equivalent tools as well. Apple Clang cannot
-compile the `code!` highlighter for `wasm32-unknown-unknown`.
-
-```sh
-rustup target add wasm32-unknown-unknown
-cargo install dioxus-cli --version 0.7.9 --locked
-# Install Dagger to generate the demo fonts and use the containerized workflows.
-```
+npm, a wasm-capable LLVM Clang, `just`, and `dx`, `wasm-bindgen`, `worker-build` and
+Wrangler at the versions `Cargo.lock` pins. Without devenv, install the equivalent
+tools yourself. Apple Clang cannot compile the `code!` highlighter for
+`wasm32-unknown-unknown`.
 
 ## Run locally
 
+From the repository root, in the devenv shell:
+
 ```sh
+just demo-fonts  # once, and after Typst upgrades
+just demo-css    # compile build/style.css
 cd demo
-npm ci
-dagger call assets fonts export --path ./public/fonts  # once, and after Typst upgrades
-npm run build                          # compile build/style.css
 dx serve --fullstack \
   @client --platform web --no-default-features --features web \
   @server --platform server --no-default-features --features server
 ```
 
-`build/style.css` and `public/fonts/` are generated and git-ignored. Dagger exports the
-standard fonts from the pinned `typst-assets` tag; npm compiles Tailwind + daisyUI. Run both
-asset commands before the first `dx serve`. Rerun `npm run build` after editing RSX classes,
-or keep `npm run watch` running in another terminal.
+`build/style.css` and `public/fonts/` are generated and git-ignored. `just demo-fonts`
+fetches the standard fonts from the pinned `typst-assets` tag; npm compiles Tailwind +
+daisyUI. Run both before the first `dx serve`. Rerun `npm run build` after editing RSX
+classes, or keep `npm run watch` running in another terminal.
 
 To run only the browser SPA, use `dx serve --platform web --no-default-features --features web`.
 The package proxy and server download routes are unavailable in that mode.
 
-## Run with Dagger
-
-[Dagger](https://dagger.io) builds and runs everything in containers: no local Node, `dx`,
-or Wrangler needed:
+## Build and deploy
 
 ```sh
-cd demo
-dagger check                # release builds of BOTH the native fullstack app and the Worker
-dagger call app service up  # native fullstack, tunnelled to a local port
-dagger call worker dev up   # Cloudflare Worker via `wrangler dev`
+just demo-build            # the Worker bundle: dist/public (the SPA) and dist/worker
+just demo-build-fullstack  # release build of the native fullstack app (not deployed)
 ```
 
-To deploy the Worker, pass the Cloudflare credentials explicitly:
+To run the built Worker locally, run `wrangler dev` from `demo/`. To deploy it, with
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the environment:
 
 ```sh
-cd demo
-dagger call worker deploy \
-  --account-id "$CLOUDFLARE_ACCOUNT_ID" \
-  --api-token env://CLOUDFLARE_API_TOKEN
+just demo-deploy
 ```
 
 CI deploys automatically ([`demo.yaml`](../.github/workflows/demo.yaml)): pushes to
 `main` roll out to production, and pull requests upload a preview version (its URLs posted
-as a PR comment). Both jobs need `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
-repository secrets; preview only runs for same-repo PRs, since fork PRs can't read the
-secrets.
+as a PR comment). Both jobs authenticate to Cloudflare with short-lived credentials from
+the Cloudflare STS service (GitHub OIDC), so the repository holds no Cloudflare secrets;
+preview only runs for same-repo, non-Dependabot PRs.
 
 ## Verify
 
