@@ -95,6 +95,15 @@ pub struct Driver {
     state: watch::Receiver<DriverState>,
 }
 
+// Identity, independent of the constantly changing preview state.
+impl PartialEq for Driver {
+    fn eq(&self, other: &Self) -> bool {
+        self.jobs.same_channel(&other.jobs)
+    }
+}
+
+impl Eq for Driver {}
+
 impl Driver {
     /// Drive a session without acquiring missing packages. A precompiled
     /// session is immediately usable; a dirty one is compiled on startup.

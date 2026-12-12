@@ -1813,6 +1813,35 @@ fn page_image_can_be_prepared_as_a_download_file() {
 }
 
 #[test]
+fn named_downloads_preserve_bytes_and_number_multipage_entries() {
+    let raw = DownloadFile::from_bytes("Draft #2.typ", "text/plain", "Hello");
+    assert_eq!(raw.filename(), "Draft #2.typ");
+    assert_eq!(raw.bytes(), b"Hello");
+    let svg = ["<svg/>", "<svg>2</svg>"];
+    let single = DownloadFile::from_pages("Ár", "svg", "image/svg+xml", &svg[..1]).unwrap();
+    assert_eq!(single.filename(), "Ár.svg");
+    assert_eq!(single.media_type(), "image/svg+xml");
+    assert_eq!(single.bytes(), svg[0].as_bytes());
+    let zip = DownloadFile::from_pages("Ár", "svg", "image/svg+xml", &svg).unwrap();
+    assert_eq!(zip.filename(), "Ár-pages.zip");
+    assert_eq!(
+        stored_zip_entries(zip.bytes()),
+        vec![
+            ("Ár-01.svg".into(), svg[0].as_bytes().to_vec()),
+            ("Ár-02.svg".into(), svg[1].as_bytes().to_vec()),
+        ]
+    );
+    assert_eq!(
+        DownloadFile::from_pages("../outside", "svg", "image/svg+xml", &svg),
+        Err(DownloadError::InvalidFilename)
+    );
+    assert_eq!(
+        DownloadFile::from_pages("doc", "svg", "image/svg+xml", &svg[..0]),
+        Err(DownloadError::Unavailable)
+    );
+}
+
+#[test]
 fn page_images_artifact_can_be_prepared_as_an_archive_download_file() {
     let project = Project::from_source("First page.\n#pagebreak()\nSecond page.");
     let environment = RenderEnvironment::builder()
@@ -2725,7 +2754,7 @@ fn stored_zip_archive(bytes: &[u8]) -> StoredZipArchive {
         );
         assert_eq!(read_u16_le(bytes, central_offset + 4), 20);
         assert_eq!(read_u16_le(bytes, central_offset + 6), 20);
-        assert_eq!(read_u16_le(bytes, central_offset + 8), 0);
+        let flags = read_u16_le(bytes, central_offset + 8);
         assert_eq!(read_u16_le(bytes, central_offset + 10), 0);
         assert_eq!(read_u16_le(bytes, central_offset + 12), 0);
         assert_eq!(read_u16_le(bytes, central_offset + 14), 0);
@@ -2754,6 +2783,8 @@ fn stored_zip_archive(bytes: &[u8]) -> StoredZipArchive {
             .expect("zip central directory entry name should be valid UTF-8")
             .to_owned();
         let local_entry = stored_zip_local_entry(bytes, local_header_offset);
+        assert_eq!(flags, if central_name.is_ascii() { 0 } else { 0x0800 });
+        assert_eq!(flags, read_u16_le(bytes, local_header_offset + 6));
 
         assert_eq!(central_name, local_entry.name);
         assert_eq!(crc32, local_entry.crc32);
@@ -2785,7 +2816,6 @@ fn stored_zip_archive(bytes: &[u8]) -> StoredZipArchive {
 fn stored_zip_local_entry(bytes: &[u8], offset: usize) -> LocalZipEntry {
     assert_eq!(bytes.get(offset..offset + 4), Some(&b"PK\x03\x04"[..]));
     assert_eq!(read_u16_le(bytes, offset + 4), 20);
-    assert_eq!(read_u16_le(bytes, offset + 6), 0);
     assert_eq!(read_u16_le(bytes, offset + 8), 0);
     assert_eq!(read_u16_le(bytes, offset + 10), 0);
     assert_eq!(read_u16_le(bytes, offset + 12), 0);

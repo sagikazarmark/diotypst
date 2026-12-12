@@ -3,8 +3,11 @@
 
 mod component;
 mod download;
+mod fonts;
 #[cfg(feature = "dioxus")]
 mod import;
+#[cfg(feature = "live")]
+mod live;
 mod package_proxy;
 mod preparation;
 mod provider;
@@ -19,10 +22,17 @@ pub use download::{BrowserDownloadError, trigger_browser_download};
 pub use download::{
     DownloadError, DownloadFile, DownloadFormat, RenderDownloadError, render_download,
 };
+#[cfg(target_arch = "wasm32")]
+pub use fonts::load_browser_fonts;
+pub use fonts::standard_font_names;
 #[cfg(feature = "dioxus")]
 pub use import::{
     FileImportError, FileImportOptions, ImportedFileKind, ImportedProjectFile,
     import_project_files, is_font_file, partition_imported_fonts, project_path_from_import,
+};
+#[cfg(feature = "live")]
+pub use live::{
+    LivePage, LivePreview, PageClick, PageZoom, PreviewPage, use_live_preview, use_live_session,
 };
 #[cfg(all(feature = "server", feature = "download"))]
 pub use package_proxy::DownloaderArchiveFetcher;
@@ -53,6 +63,8 @@ pub use server::{
 #[cfg(feature = "dioxus")]
 pub use session::{RenderSession, use_render_session};
 pub use session::{RenderSessionOptions, TypstInput, TypstView};
+#[cfg(feature = "live")]
+pub use typst_live;
 
 // The stack below this crate is re-exported item by item so the common path needs one
 // import. These two also expose the crates themselves, so anything not re-exported at

@@ -22,7 +22,9 @@ host filesystem or fetches packages implicitly.
 - **Live previews**: [`typst-live`](crates/typst-live/README.md) keeps one incremental
   world, reuses SVG pages and resolves clicks against the exact compiled sources,
   independently of Dioxus. Its optional `driver` coalesces edits and can resolve
-  missing packages through a caller-supplied source.
+  missing packages through a caller-supplied source. Enable `diotypst/live` for
+  [shared Dioxus viewers](crates/diotypst/README.md#live-pages) with zoom,
+  overlays and generation-checked clicks.
 - **Three Render Artifacts**: PDF, Page Images, and semantic HTML, each backend an
   opt-in feature, with structured diagnostics and stale-artifact handling.
 - **Explicit Package Sources**: in-memory bundles, embedded archives, package

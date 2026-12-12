@@ -1,7 +1,7 @@
 set ignore-comments := true
 
 # The typst-assets tag the demo's browser fonts come from.
-typst_assets_version := "0.15.0"
+typst_assets_version := "0.15.1"
 
 # List the recipes.
 [private]
@@ -52,25 +52,7 @@ demo-fonts:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    fonts=(
-        LibertinusSerif-Regular.otf
-        LibertinusSerif-Bold.otf
-        LibertinusSerif-Italic.otf
-        LibertinusSerif-BoldItalic.otf
-        LibertinusSerif-Semibold.otf
-        LibertinusSerif-SemiboldItalic.otf
-        NewCMMath-Bold.otf
-        NewCMMath-Book.otf
-        NewCMMath-Regular.otf
-        NewCM10-Regular.otf
-        NewCM10-Bold.otf
-        NewCM10-Italic.otf
-        NewCM10-BoldItalic.otf
-        DejaVuSansMono-Bold.ttf
-        DejaVuSansMono-BoldOblique.ttf
-        DejaVuSansMono-Oblique.ttf
-        DejaVuSansMono.ttf
-    )
+    mapfile -t fonts < ../crates/diotypst/src/fonts.txt
 
     prefix="typst-assets-{{ typst_assets_version }}/files/fonts"
 

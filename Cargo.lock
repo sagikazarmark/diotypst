@@ -600,8 +600,10 @@ dependencies = [
  "typst",
  "typst-assets",
  "typst-embed",
+ "typst-live",
  "typst-package-source",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 

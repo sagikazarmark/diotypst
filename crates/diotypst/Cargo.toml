@@ -20,6 +20,7 @@ page-images = ["typst-embed/page-images"]
 html = ["typst-embed/html"]
 bundled-fonts = ["typst-embed/bundled-fonts"]
 dioxus = ["dep:dioxus", "dioxus/html", "dioxus/macro"]
+live = ["dioxus", "dep:typst-live"]
 serde = ["dep:serde", "typst-embed/serde"]
 server = ["dep:axum", "serde"]
 # Parse verbatim Typst Universe `.tar.gz` archives into Package Bundles (wasm-safe).
@@ -44,6 +45,7 @@ lazy-packages = ["typst-embed/lazy-packages"]
 
 [dependencies]
 typst-embed = { workspace = true }
+typst-live = { workspace = true, features = ["driver"], optional = true }
 typst-package-source = { workspace = true }
 
 axum = { version = "0.8", default-features = false, features = ["json"], optional = true }
@@ -53,8 +55,10 @@ thiserror = { workspace = true }
 typst = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 js-sys = "0.3"
 wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
     "Blob",
     "BlobPropertyBag",
@@ -63,6 +67,7 @@ web-sys = { version = "0.3", features = [
     "HtmlAnchorElement",
     "HtmlElement",
     "Node",
+    "Response",
     "Url",
     "Window",
 ] }

@@ -1,0 +1,17 @@
+LibertinusSerif-Regular.otf
+LibertinusSerif-Bold.otf
+LibertinusSerif-Italic.otf
+LibertinusSerif-BoldItalic.otf
+LibertinusSerif-Semibold.otf
+LibertinusSerif-SemiboldItalic.otf
+NewCMMath-Bold.otf
+NewCMMath-Book.otf
+NewCMMath-Regular.otf
+NewCM10-Regular.otf
+NewCM10-Bold.otf
+NewCM10-Italic.otf
+NewCM10-BoldItalic.otf
+DejaVuSansMono-Bold.ttf
+DejaVuSansMono-BoldOblique.ttf
+DejaVuSansMono-Oblique.ttf
+DejaVuSansMono.ttf
