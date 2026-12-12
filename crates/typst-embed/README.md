@@ -94,7 +94,7 @@ completion. Use `World::source` for the actual incremental source, not a fresh p
   one downloader or the other; enabling `system-downloader` anywhere in the build brings
   OpenSSL back through Cargo feature unification.
 - `pack` (wasm-safe): read and write portable `.typk` Project Pack archives (pack format
-  version 2, typst-pack 0.6). Reads are bounded by typst-pack's default decode limits
+  version 2). Reads are bounded by typst-pack's default decode limits
   (512 MiB archive, 100,000 members, 256 MiB per member, 2 GiB expanded content); bound
   untrusted input yourself before reading it.
 - `vendor` (native): pre-download verbatim package archives for embedding.
@@ -268,6 +268,47 @@ containers: every face of a packed font file or collection is available to the d
 
 Packs use format version 2. Archives written by typst-pack 0.5 or earlier (format version 1) are
 rejected rather than migrated; recreate them from their Typst Projects.
+
+### Editing a pack
+
+Keep the imported `ProjectPack`. An untouched `from_bytes` → `to_bytes` round trip
+returns the original archive byte for byte. To save edits, replace the whole project,
+including any assets and the entrypoint. This retains the metadata, embedded resources,
+font order and exact external requirements without fetching anything:
+
+```rust
+# #[cfg(feature = "pack")]
+fn revise(bytes: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let pack = typst_embed::ProjectPack::from_bytes(bytes)?;
+    let mut project = pack.project().clone();
+    project.set_file("book.typ", "= Second edition")?;
+    project.set_main("book.typ")?;
+    let metadata = pack.metadata().cloned().unwrap_or_default().with_name("Book");
+    let edited = pack.with_project(project)?.with_metadata(Some(metadata));
+    Ok(edited.to_bytes()?)
+}
+```
+
+Edits use the current encoder. `with_metadata(None)` clears the metadata; changing
+metadata alone changes the archive but not `pack.as_pack().identity()`. Project edits
+can leave requirements stale or incomplete. Fulfilling an external requirement at
+render time checks the exact digest and does not change the pack.
+
+- To **replace** dependencies, `pack.replace_dependencies()` starts a builder with
+  the same project and metadata and **no dependencies**. Add every resource to keep,
+  supplying complete bytes even for external declarations. Omitted resources are
+  removed; `pack.replace_dependencies().build()?` removes all dependencies.
+- To **rediscover** dependencies, run `typst_pack::create` explicitly with the
+  desired resources and compilation inputs. Convert the resulting validated `Pack`
+  with `ProjectPack::try_from(pack)?` without a serialization step.
+
+**Local development:** the `pack` feature on this branch requires the unreleased
+`typst-pack` rebuild API (`07a4c83`); crates.io 0.8.0 lacks it. In an isolated
+consumer workspace, use an untracked `.cargo/config.toml` with `[patch.crates-io]` and
+`typst-pack = { path = "/absolute/path/to/typst-pack/crates/typst-pack" }`.
+Run Cargo from that workspace root so subprocesses also see the override.
+For this workspace, verify the path with `cargo tree -p typst-embed --features pack
+-i typst-pack` before running locked builds. Keep the local lockfile change out of commits.
 
 ## Overlays
 

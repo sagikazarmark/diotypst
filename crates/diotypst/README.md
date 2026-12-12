@@ -60,7 +60,7 @@ assert!(pdf.bytes().starts_with(b"%PDF-"));
   one downloader or the other; enabling `system-downloader` anywhere in the build brings
   OpenSSL back through Cargo feature unification.
 - `pack` (wasm-safe): read and write portable `.typk` Project Pack archives (pack format
-  version 2, typst-pack 0.6). Reads are bounded by typst-pack's default decode limits
+  version 2). Reads are bounded by typst-pack's default decode limits
   (512 MiB archive, 100,000 members, 256 MiB per member, 2 GiB expanded content); bound
   untrusted input yourself before reading it.
 - `vendor` (native): pre-download verbatim package archives for embedding.
@@ -382,6 +382,11 @@ assert!(html.as_str().contains("Vendored in the pack."));
 ```
 
 `ProjectPack::render_environment` is the self-contained shortcut. For deliberately unvendored resources, `pack.render_environment_from(&base)` uses matching packages and fonts from an existing Render Environment, verifies their exact identities, preserves its Render Date and System Inputs, and excludes undeclared ambient resources. `ProjectPack::environment_builder` accepts Package Bundles, font containers, and Render Context separately for custom preparation flows. `ProjectPackBuilder::external_package_bundle` and `ProjectPackBuilder::external_font_file` establish external resource identities (SHA-256) without storing their bytes in the pack. Fonts are packed and required as whole containers. Packs use format version 2; archives written by typst-pack 0.5 or earlier are rejected rather than migrated.
+
+To save edits, keep the imported pack and call `pack.with_project(project)?.to_bytes()?`.
+This preserves metadata and exact requirements even when external resources are unavailable.
+See [editing a pack](../typst-embed/README.md#editing-a-pack) for metadata edits, dependency
+replacement and the local `typst-pack` override required on this branch.
 
 ## Dioxus And Server Flows
 

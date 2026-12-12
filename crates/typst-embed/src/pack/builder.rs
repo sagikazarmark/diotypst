@@ -1,8 +1,7 @@
-use super::error::ProjectPackError;
-use super::metadata::ProjectPackMetadata;
-use super::requirements::package_tree_digest;
-use super::{ProjectPack, ProjectPackBuilderFont};
-use crate::{PackageBundle, PackageBundleSet, Project};
+use super::{ProjectPack, ProjectPackError, ProjectPackMetadata, archive_error};
+use crate::{PackageBundle, Project};
+use std::collections::HashSet;
+use typst_pack::{Pack, PackIssue};
 
 /// Builder for a [`ProjectPack`].
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -10,9 +9,14 @@ pub struct ProjectPackBuilder {
     project: Project,
     package_bundles: Vec<PackageBundle>,
     external_package_bundles: Vec<PackageBundle>,
-    fonts: Vec<ProjectPackBuilderFont>,
-    invalid_font: bool,
+    fonts: Vec<BuilderFont>,
     metadata: Option<ProjectPackMetadata>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct BuilderFont {
+    data: Vec<u8>,
+    embedded: bool,
 }
 
 impl ProjectPackBuilder {
@@ -22,7 +26,6 @@ impl ProjectPackBuilder {
             package_bundles: Vec::new(),
             external_package_bundles: Vec::new(),
             fonts: Vec::new(),
-            invalid_font: false,
             metadata: None,
         }
     }
@@ -43,7 +46,7 @@ impl ProjectPackBuilder {
     /// vendoring its files.
     ///
     /// The files provide the exact tree identity required by the pack format.
-    /// They are inspected while writing but are not stored in the archive.
+    /// They are inspected while building but are not stored in the archive.
     pub fn external_package_bundle(mut self, bundle: PackageBundle) -> Self {
         self.external_package_bundles.push(bundle);
         self
@@ -78,59 +81,67 @@ impl ProjectPackBuilder {
     pub fn build(self) -> Result<ProjectPack, ProjectPackError> {
         self.project.validate().map_err(ProjectPackError::Project)?;
 
-        let package_bundles =
-            PackageBundleSet::from_bundles(self.package_bundles).map_err(|duplicate| {
-                ProjectPackError::DuplicatePackage {
-                    spec: duplicate.spec,
-                }
-            })?;
-        let external_package_bundles =
-            PackageBundleSet::from_bundles(self.external_package_bundles).map_err(|duplicate| {
-                ProjectPackError::DuplicatePackage {
-                    spec: duplicate.spec,
-                }
-            })?;
-
-        for bundle in external_package_bundles.bundles() {
-            if package_bundles.get(bundle.spec()).is_some() {
+        // PackBuilder groups individual files by spec. Reject duplicate
+        // bundles before their files could be silently combined.
+        let mut specs = HashSet::new();
+        for bundle in self
+            .package_bundles
+            .iter()
+            .chain(&self.external_package_bundles)
+        {
+            if !specs.insert(bundle.spec()) {
                 return Err(ProjectPackError::DuplicatePackage {
                     spec: bundle.spec().clone(),
                 });
             }
-            package_tree_digest(bundle)?;
         }
 
-        if self.invalid_font {
-            return Err(ProjectPackError::UnrecognizedFont);
+        let mut pack = Pack::builder(self.project.root_path().get_without_slash());
+        for file in self.project.files() {
+            pack = pack.file(file.path().get_without_slash(), file.bytes());
         }
-
-        let pack = ProjectPack {
-            project: self.project,
-            package_bundles,
-            external_packages: external_package_bundles
-                .bundles()
+        for bundle in self.package_bundles {
+            for (path, data) in bundle.files() {
+                pack = pack.package_file(bundle.spec().clone(), path, data);
+            }
+        }
+        for bundle in self.external_package_bundles {
+            if bundle.files().next().is_none() {
+                return Err(ProjectPackError::EmptyExternalPackage {
+                    spec: bundle.spec().clone(),
+                });
+            }
+            for (path, data) in bundle.files() {
+                pack = pack.external_package_file(bundle.spec().clone(), path, data);
+            }
+        }
+        for font in self.fonts {
+            pack = if font.embedded {
+                pack.font(font.data)
+            } else {
+                pack.external_font(font.data)
+            };
+        }
+        if let Some(metadata) = self.metadata {
+            pack = pack.metadata(metadata.0);
+        }
+        let pack = pack.build().map_err(|error| {
+            if error
+                .issues
                 .iter()
-                .map(|bundle| bundle.spec().clone())
-                .collect(),
-            external_package_requirements: Vec::new(),
-            external_package_bundles: external_package_bundles.bundles().to_vec(),
-            fonts: Vec::new(),
-            external_font_requirements: Vec::new(),
-            font_files: Vec::new(),
-            builder_fonts: self.fonts,
-            metadata: self.metadata,
-            source_bytes: None,
-        };
-        let bytes = pack.to_bytes()?;
-
-        ProjectPack::from_bytes(bytes)
+                .any(|issue| matches!(issue, PackIssue::InvalidFontData { .. }))
+            {
+                ProjectPackError::UnrecognizedFont
+            } else {
+                archive_error(&error)
+            }
+        })?;
+        ProjectPack::try_from(pack)
     }
 
     fn font_container(mut self, data: Vec<u8>, embedded: bool) -> Self {
-        if typst::text::FontInfo::iter(&data).next().is_none() {
-            self.invalid_font = true;
-        } else if !self.fonts.iter().any(|font| font.data == data) {
-            self.fonts.push(ProjectPackBuilderFont { data, embedded });
+        if !self.fonts.iter().any(|font| font.data == data) {
+            self.fonts.push(BuilderFont { data, embedded });
         }
         self
     }

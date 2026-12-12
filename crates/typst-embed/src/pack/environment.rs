@@ -1,7 +1,8 @@
-use super::ProjectPack;
 use super::error::ProjectPackError;
 use super::requirements::{font_container_digest, verify_external_package_requirements};
+use super::{ExternalFontRequirement, ProjectPack};
 use crate::{FontSet, PackageBundle, PackageBundleSet, RenderDate, RenderEnvironment};
+use std::collections::{HashMap, HashSet};
 use typst::foundations::{Dict, IntoValue};
 
 /// Builds a render environment whose document resources are exactly those
@@ -64,7 +65,7 @@ impl<'a> ProjectPackEnvironmentBuilder<'a> {
             .external_font_requirements
             .iter()
             .map(|requirement| requirement.container_digest())
-            .collect::<std::collections::HashSet<_>>();
+            .collect::<HashSet<_>>();
         self.font_files.extend(
             environment.font_set().container_files_where(|data| {
                 required_fonts.contains(&font_container_digest(data))
@@ -131,22 +132,26 @@ impl<'a> ProjectPackEnvironmentBuilder<'a> {
             supplied_packages.get(spec)
         })?;
 
-        let containers = self.pack.font_containers(&self.font_files);
-        for requirement in &self.pack.external_font_requirements {
-            if !containers.contains_key(&requirement.container_digest()) {
-                return Err(ProjectPackError::MissingExternalFont {
-                    container_digest: requirement.container_digest(),
-                    families: requirement.families().to_vec(),
-                });
-            }
+        let mut supplied_fonts = self
+            .font_files
+            .into_iter()
+            .map(|data| (font_container_digest(&data), data))
+            .collect::<HashMap<_, _>>();
+        // The validated pack defines the order, including interleaved external
+        // and embedded containers. Embedded bytes were verified at import.
+        let pack = self.pack.as_pack();
+        let mut font_files = Vec::new();
+        for font in pack.font_requirements() {
+            let data = pack
+                .font_data(&font.digest)
+                .map(<[u8]>::to_vec)
+                .or_else(|| supplied_fonts.remove(font.digest.as_bytes()))
+                .ok_or_else(|| ProjectPackError::MissingExternalFont {
+                    container_digest: *font.digest.as_bytes(),
+                    families: ExternalFontRequirement::from_pack(font).families().to_vec(),
+                })?;
+            font_files.push(data);
         }
-        // Every required container is now present, embedded or supplied, so
-        // the Font Set holds exactly the pack's containers in its font order.
-        let font_files = self
-            .pack
-            .fonts
-            .iter()
-            .filter_map(|font| containers.get(&font.digest).cloned());
 
         RenderEnvironment::builder()
             .package_bundles(
