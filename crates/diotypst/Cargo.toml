@@ -23,7 +23,7 @@ dioxus = ["dep:dioxus", "dioxus/html", "dioxus/macro"]
 serde = ["dep:serde", "typst-embed/serde"]
 server = ["dep:axum", "serde"]
 # Parse verbatim Typst Universe `.tar.gz` archives into Package Bundles (wasm-safe).
-archive = ["typst-embed/archive"]
+archive = ["typst-embed/archive", "typst-package-source/browser"]
 # Serve unpacked packages from Typst CLI-style package directories (native).
 fs-packages = ["typst-embed/fs-packages"]
 # Download packages from a Typst Universe-style registry (native).
@@ -55,7 +55,6 @@ typst = { workspace = true }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"
 wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
     "Blob",
     "BlobPropertyBag",
@@ -64,7 +63,6 @@ web-sys = { version = "0.3", features = [
     "HtmlAnchorElement",
     "HtmlElement",
     "Node",
-    "Response",
     "Url",
     "Window",
 ] }

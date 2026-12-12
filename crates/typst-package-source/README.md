@@ -51,6 +51,8 @@ let resolved = source.resolve_sync(&"@preview/example:1.0.0".parse().expect("spe
 - `serde`: serializable Package Policies and Bundles.
 - `archive` (wasm-safe): parse verbatim Typst Universe `.tar.gz` archives into Package
   Bundles.
+- `browser` (wasm32): adds `FetchPackageSource` and enables `archive`. No Dioxus,
+  compiler or native downloader is needed.
 - `fs-packages` (native): serve unpacked packages from Typst CLI-style package
   directories.
 - `download` (native): download packages from a Typst Universe-style registry.
@@ -78,6 +80,30 @@ let resolved = source.resolve_sync(&"@preview/example:1.0.0".parse().expect("spe
   typst-cli-style `VersionNotFound` diagnostics from the package index.
 - `vendor_package_archives` (feature `vendor`): pre-download verbatim archives for
   embedding or serving.
+
+### Local packages and Universe
+
+On native targets, `SyncPackageSourceChain::universe(downloader)` (`download`) checks
+the system data directory for all namespaces, then the CLI cache and registry for
+`@preview` only. Unlike `SystemPackages::new`, it can download without a cache.
+It implements both source traits. Supply the application's own downloader, for
+example `RustlsDownloader::new("my-app/1.0")` with `rustls-downloader`. Gate the
+whole chain with `GatedPackages` to check policy before any lookup.
+
+On wasm32, use `typst-package-source` directly with `features = ["browser"]`:
+
+```rust
+use typst_package_source::{FetchPackageSource, PackagePolicy, PackageSource};
+
+let source = FetchPackageSource::proxy().with_policy(
+    PackagePolicy::deny_all().allow("@preview/example".parse()?),
+);
+let bundle = source.resolve(&"@preview/example:1.0.0".parse()?).await?;
+```
+
+`proxy()` uses `/typst/packages`; the server enforces its own policy.
+`universe()` uses `https://packages.typst.org` and `with_base_url` accepts
+a mirror. Direct requests require CORS. Denied specs make no request.
 
 ## Proxy Core
 

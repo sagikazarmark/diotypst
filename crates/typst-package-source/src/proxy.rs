@@ -2,6 +2,9 @@ use crate::source::package_archive_url;
 use crate::{PackagePolicy, PackageSpec};
 use std::str::FromStr;
 
+/// Same-origin package proxy base, serving `{namespace}/{name}-{version}.tar.gz`.
+pub const SERVER_PACKAGE_PROXY_BASE: &str = "/typst/packages";
+
 /// Content type every package proxy adapter sets on a served archive.
 pub const PACKAGE_ARCHIVE_CONTENT_TYPE: &str = "application/gzip";
 

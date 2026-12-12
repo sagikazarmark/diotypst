@@ -6,7 +6,6 @@ mod download;
 #[cfg(feature = "dioxus")]
 mod import;
 mod package_proxy;
-mod packages;
 mod preparation;
 mod provider;
 mod render_state;
@@ -36,9 +35,6 @@ pub use package_proxy::{
     PackageArchiveFetchError, PackageArchiveFetcher, PackageProxyConfig,
     server_package_proxy_router,
 };
-#[cfg(all(target_arch = "wasm32", feature = "archive"))]
-pub use packages::FetchPackageSource;
-pub use packages::SERVER_PACKAGE_PROXY_BASE;
 pub use preparation::{
     PackagePreparationEntry, PackagePreparationStatus, WorldPreparationPhase, WorldPreparationState,
 };
@@ -64,6 +60,9 @@ pub use session::{RenderSessionOptions, TypstInput, TypstView};
 // and without waiting for a release that adds the missing re-export.
 pub use typst_embed;
 pub use typst_package_source;
+#[cfg(all(target_arch = "wasm32", feature = "archive"))]
+pub use typst_package_source::FetchPackageSource;
+pub use typst_package_source::SERVER_PACKAGE_PROXY_BASE;
 
 #[cfg(feature = "archive")]
 pub use typst_embed::PackageArchiveError;

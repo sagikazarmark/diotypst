@@ -1049,7 +1049,6 @@ dependencies = [
  "typst-embed",
  "typst-package-source",
  "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
 ]
 
@@ -5601,6 +5600,7 @@ version = "0.2.0"
 dependencies = [
  "env_proxy",
  "flate2",
+ "js-sys",
  "rustls",
  "rustls-native-certs",
  "rustls-pki-types",
@@ -5611,6 +5611,9 @@ dependencies = [
  "typst-library",
  "typst-syntax",
  "ureq",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

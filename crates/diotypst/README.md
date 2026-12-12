@@ -46,7 +46,8 @@ assert!(pdf.bytes().starts_with(b"%PDF-"));
 - `serde`: serializable projects, environments, and Package Policies.
 - `server`: the Axum-compatible Server Render Route and package proxy router.
 - `archive` (wasm-safe): parse verbatim Typst Universe `.tar.gz` archives into Package
-  Bundles.
+  Bundles. On wasm32 this also re-exports `FetchPackageSource` from
+  `typst-package-source` (its `browser` feature).
 - `fs-packages` (native): serve unpacked packages from Typst CLI-style package
   directories.
 - `download` (native): download packages from a Typst Universe-style registry.

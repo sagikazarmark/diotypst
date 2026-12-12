@@ -12,6 +12,8 @@
 
 #[cfg(feature = "archive")]
 mod archive;
+#[cfg(all(target_arch = "wasm32", feature = "browser"))]
+mod fetch;
 #[cfg(feature = "fs-packages")]
 mod fs;
 mod package;
@@ -28,6 +30,8 @@ mod vendor;
 
 #[cfg(feature = "archive")]
 pub use archive::PackageArchiveError;
+#[cfg(all(target_arch = "wasm32", feature = "browser"))]
+pub use fetch::FetchPackageSource;
 pub use package::{
     DuplicatePackageSpec, PackageBundle, PackageBundleBuilder, PackageBundleError, PackageBundleSet,
 };
@@ -35,7 +39,7 @@ pub use paths::parse_file_path;
 pub use policy::{PackagePattern, PackagePatternError, PackagePolicy};
 pub use proxy::{
     PACKAGE_ARCHIVE_CACHE_CONTROL, PACKAGE_ARCHIVE_CONTENT_TYPE, PackageProxyError,
-    ProxyArchiveRequest,
+    ProxyArchiveRequest, SERVER_PACKAGE_PROXY_BASE,
 };
 #[cfg(feature = "download")]
 pub use registry::{

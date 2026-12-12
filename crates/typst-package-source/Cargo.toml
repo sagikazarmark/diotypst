@@ -15,6 +15,8 @@ default = []
 serde = ["dep:serde"]
 # Parse verbatim Typst Universe `.tar.gz` archives into Package Bundles (wasm-safe).
 archive = ["dep:flate2", "dep:tar"]
+# Browser fetch for Universe and same-origin proxies. No browser bindings on native.
+browser = ["archive", "dep:js-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys"]
 # Serve unpacked packages from Typst CLI-style package directories (native).
 fs-packages = ["dep:typst-kit", "dep:typst-library", "typst-kit/system-packages"]
 # Download packages from a Typst Universe-style registry (native).
@@ -50,6 +52,12 @@ typst-library = { workspace = true, optional = true }
 thiserror = { workspace = true }
 typst-syntax = { workspace = true }
 ureq = { version = "2", default-features = false, features = ["tls", "gzip"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = { version = "0.3", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+web-sys = { version = "0.3", features = ["Response", "Window"], optional = true }
 
 [dev-dependencies]
 pollster = { workspace = true }

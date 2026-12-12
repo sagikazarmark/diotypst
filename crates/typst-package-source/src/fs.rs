@@ -185,7 +185,7 @@ mod tests {
     /// A downloader that fails every request, proving no ambient network is used.
     struct FailingDownloader;
 
-    impl crate::Downloader for FailingDownloader {
+    impl typst_kit::downloader::Downloader for FailingDownloader {
         fn stream(
             &self,
             _key: &dyn std::any::Any,
