@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use typst::foundations::Bytes;
 use typst::syntax::VirtualPath;
 use typst_package_source::parse_file_path;
 
@@ -69,10 +70,12 @@ impl Project {
     pub fn file_bytes(&self, path: impl AsRef<str>) -> Option<&[u8]> {
         let path = VirtualPath::new(path.as_ref()).ok()?;
 
-        self.files
-            .iter()
-            .find(|file| file.path == path)
-            .map(|file| file.bytes.as_slice())
+        self.file(&path).map(ProjectFile::bytes)
+    }
+
+    /// Look up a file by its normalized path.
+    pub fn file(&self, path: &VirtualPath) -> Option<&ProjectFile> {
+        self.files.iter().find(|file| &file.path == path)
     }
 
     /// Return the explicit files in this Typst Project.
@@ -87,19 +90,56 @@ impl Project {
 
     /// Add or replace exact Project Files while preserving this project's root entrypoint.
     pub fn overlay_files(mut self, files: impl IntoIterator<Item = ProjectFile>) -> Self {
-        for overlay_file in files {
-            if let Some(file) = self
-                .files
-                .iter_mut()
-                .find(|file| file.path == overlay_file.path)
-            {
-                *file = overlay_file;
-            } else {
-                self.files.push(overlay_file);
-            }
+        for file in files {
+            self.upsert(file);
         }
 
         self
+    }
+
+    /// Insert or replace a file by normalized path. Replacements retain their position.
+    pub fn set_file(
+        &mut self,
+        path: impl AsRef<str>,
+        bytes: impl Into<Vec<u8>>,
+    ) -> Result<(), ProjectValidationError> {
+        self.upsert(ProjectFile::new(path.as_ref(), bytes)?);
+        Ok(())
+    }
+
+    fn upsert(&mut self, file: ProjectFile) {
+        if let Some(slot) = self.files.iter_mut().find(|f| f.path == file.path) {
+            *slot = file;
+        } else {
+            self.files.push(file);
+        }
+    }
+
+    /// Remove a file, returning false if absent. Switch the root before removing it.
+    pub fn remove_file(&mut self, path: impl AsRef<str>) -> Result<bool, ProjectValidationError> {
+        let path = parse_project_path(path.as_ref())?;
+        if path == self.root_path {
+            return Err(ProjectValidationError::CannotRemoveRoot {
+                root: path.get_without_slash().to_owned(),
+            });
+        }
+        let Some(index) = self.files.iter().position(|f| f.path == path) else {
+            return Ok(false);
+        };
+        self.files.remove(index);
+        Ok(true)
+    }
+
+    /// Make an existing file the root entrypoint.
+    pub fn set_main(&mut self, path: impl AsRef<str>) -> Result<(), ProjectValidationError> {
+        let path = parse_project_path(path.as_ref())?;
+        if self.file(&path).is_none() {
+            return Err(ProjectValidationError::MissingRoot {
+                root: path.get_without_slash().to_owned(),
+            });
+        }
+        self.root_path = path;
+        Ok(())
     }
 
     /// Validate that this Typst Project can be rendered as a coherent unit.
@@ -114,10 +154,7 @@ impl Project {
             }
         }
 
-        if self
-            .file_bytes(self.root_path.get_without_slash())
-            .is_none()
-        {
+        if self.file(&self.root_path).is_none() {
             return Err(ProjectValidationError::MissingRoot {
                 root: self.root_path.get_without_slash().to_owned(),
             });
@@ -158,12 +195,7 @@ impl ProjectBuilder {
         let files = self
             .files
             .into_iter()
-            .map(|(path, bytes)| {
-                Ok(ProjectFile {
-                    path: parse_project_path(&path)?,
-                    bytes,
-                })
-            })
+            .map(|(path, bytes)| ProjectFile::new(path, bytes))
             .collect::<Result<Vec<_>, ProjectValidationError>>()?;
 
         let project = Project { root_path, files };
@@ -174,11 +206,11 @@ impl ProjectBuilder {
     }
 }
 
-/// A named byte resource inside a Typst Project.
+/// A named byte resource inside a Typst Project. Clones share the underlying bytes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProjectFile {
     path: VirtualPath,
-    bytes: Vec<u8>,
+    bytes: Bytes,
 }
 
 impl ProjectFile {
@@ -189,7 +221,7 @@ impl ProjectFile {
     ) -> Result<Self, ProjectValidationError> {
         Ok(Self {
             path: parse_project_path(&path.into())?,
-            bytes: bytes.into(),
+            bytes: Bytes::new(bytes.into()),
         })
     }
 
@@ -209,6 +241,11 @@ impl ProjectFile {
     /// Return this file's bytes.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    /// Share the file with a Typst loader without copying its contents.
+    pub fn shared_bytes(&self) -> Bytes {
+        self.bytes.clone()
     }
 }
 
@@ -312,6 +349,13 @@ pub enum ProjectValidationError {
     #[error("the root entrypoint `{root}` is not one of the project's files")]
     MissingRoot {
         /// The Project Path of the missing root entrypoint.
+        root: String,
+    },
+
+    /// Removing this file would leave the project without an entrypoint.
+    #[error("select another root entrypoint before removing `{root}`")]
+    CannotRemoveRoot {
+        /// The current root entrypoint.
         root: String,
     },
 }
