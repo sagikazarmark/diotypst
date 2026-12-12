@@ -56,6 +56,8 @@ pub use render::{export_pdf, render_pdf, render_pdf_world};
 pub use render::{export_svg, export_svg_page};
 #[cfg(feature = "html")]
 pub use typst_html::HtmlDocument;
+#[cfg(feature = "ide")]
+pub use typst_ide::IdeWorld;
 pub use typst_layout::PagedDocument;
 #[cfg(feature = "pdf")]
 pub use typst_pdf::PdfOptions;

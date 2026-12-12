@@ -29,19 +29,56 @@ let world = environment.world(project)
     .expect("project should be valid");
 ```
 
-Render Environment clones share immutable package storage and lazily prepared font state, so one
-environment can cheaply build worlds for changing editor projects. Use
-`environment.world_builder(project).html().build()` when the world must enable Typst's HTML
-feature. A stateful editor can retain one `ProjectWorld` and call `replace_project` between
-renders; its file store edits previously requested Typst sources in place for incremental
-compilation while the root and Project File paths remain stable. Project layout changes replace
-the file store without rebuilding prepared environment resources.
+Render Environment clones share immutable package storage and lazily prepared font state.
+Use `environment.world_builder(project).html().build()` to enable Typst's HTML feature.
+
+## Incremental editing
+
+Keep one `ProjectWorld` between compilations. File edits, entrypoint changes and
+`replace_project` retain the file store and reuse unaffected parsed sources. Cloned
+projects share file bytes. `world.project()` and `world.environment()` expose the current
+project and base environment.
+
+```rust
+use typst_embed::{Project, RenderEnvironment, compile_paged};
+
+let mut world = RenderEnvironment::default().world(Project::from_source("Draft"))?;
+compile_paged(&world).expect("valid draft");
+world.set_file("chapter.typ", "Hello, #sys.inputs.name!")?;
+world.set_main("/chapter.typ")?;
+world.remove_file("main.typ")?;
+let updated = world.environment().to_builder().input("name", "Ada").build()?;
+world.replace_environment(updated);
+let compiled = compile_paged(&world).expect("valid chapter");
+assert_eq!(compiled.document.pages().len(), 1);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Both `Project` and `ProjectWorld` accept `set_file(path, bytes)` for insertion or replacement,
+`remove_file(path)` and `set_main(path)`. Paths normalize like the builder. Invalid paths
+and missing entrypoints fail without changing the project. Removing an absent file returns
+`Ok(false)`; removing the current root returns `CannotRemoveRoot`. Select another file first.
+
+`replace_environment` replaces inputs, fonts, date and package bundles together, keeping
+the world's Typst features. To update a single package, use the environment builder's
+`replace_package_bundle`. `replace_package_overrides` sets a separate `PackageBundleSet`
+that survives environment changes. Each spec shadows the **whole** environment bundle;
+only absent specs can reach an explicitly configured lazy source. Drain
+`take_missing_packages()` after each compile for unique unresolved requests since the
+previous drain, including cached failures. Missing files inside known bundles don't count.
+
+Resolve diagnostics and IDE queries against the same world before the next change.
+With `ide`, `ProjectWorld` implements `typst_ide::IdeWorld` and lists project files for
+completion. Use `World::source` for the actual incremental source, not a fresh parse.
 
 ## Feature Flags
 
 - `pdf`, `page-images`, `svg`, `html`: independently selectable exports; see below.
 - `bundled-fonts`: include Typst's standard fonts; omit it when the application
   supplies an explicit Font Set at runtime.
+- `system-fonts` (native): makes `FontSet::with_system_fonts()` available. Discovery
+  requires this explicit call; the opt-in does not cross serialization.
+- `ide`: implement and re-export `IdeWorld` using the pinned `typst-ide`.
 - `serde`: serializable projects, environments, and Package Policies.
 - `archive` (wasm-safe): parse verbatim Typst Universe `.tar.gz` archives into Package
   Bundles.
@@ -71,6 +108,12 @@ the file store without rebuilding prepared environment resources.
 - `RenderEnvironment` is non-source render context: Package Bundles, fonts, deterministic render date, and Typst `sys.inputs`.
 - `ProjectWorld` is the crate-owned complete Typst `World` built from an explicit Typst Project and Render Environment.
 - `WorldOverlay` layers exact resource overrides over an existing complete world without mutating the base world.
+
+Font registration order is bundled (if selected), native system (if requested), then
+explicit files in insertion order. Append project fonts with `with_font_files` after
+application files. `with_fallback_font_files` adds last-resort faces: only gaps in
+regular coverage participate in automatic fallback, while explicit selection still
+loads the full face. Reapply project fonts when composing a new base environment.
 
 ## Render Capabilities
 

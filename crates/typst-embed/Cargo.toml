@@ -20,6 +20,9 @@ svg = ["dep:typst-svg"]
 html = ["dep:typst-html"]
 # Include Typst's standard text, math, and monospace fonts in the binary.
 bundled-fonts = ["typst-kit/embedded-fonts"]
+# Native discovery still requires an explicit FontSet::with_system_fonts call.
+system-fonts = ["typst-kit/scan-fonts"]
+ide = ["dep:typst-ide"]
 serde = ["dep:serde", "typst-package-source/serde"]
 # Parse verbatim Typst Universe `.tar.gz` archives into Package Bundles (wasm-safe).
 archive = ["typst-package-source/archive"]
@@ -48,6 +51,7 @@ serde = { workspace = true, optional = true }
 thiserror = { workspace = true }
 typst = { workspace = true }
 typst-html = { workspace = true, optional = true }
+typst-ide = { workspace = true, optional = true }
 typst-kit = { workspace = true }
 typst-layout = { workspace = true }
 typst-pack = { version = "0.8.0", default-features = false, optional = true }

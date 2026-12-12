@@ -1,11 +1,13 @@
 use crate::observe::{file_id_package, file_id_path};
 use crate::project::parse_project_path;
 use crate::{
-    FontSet, PackageBundle, PackageSpec, Project, ProjectValidationError, RenderDate,
-    RenderEnvironment,
+    FontSet, PackageBundle, PackageBundleSet, PackageSpec, Project, ProjectValidationError,
+    RenderDate, RenderEnvironment,
 };
+use std::collections::HashSet;
 use std::path::PathBuf;
-use typst::diag::{FileError, FileResult};
+use std::sync::Mutex;
+use typst::diag::{FileError, FileResult, PackageError};
 use typst::foundations::{Bytes, Datetime, Dict, Duration, Value};
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst::text::{Font, FontBook};
@@ -17,9 +19,9 @@ use typst_kit::files::{FileLoader, FileStore};
 pub struct ProjectWorld {
     files: FileStore<ExplicitFileLoader>,
     library: LazyHash<Library>,
-    fonts: FontSet,
     main: FileId,
-    render_date: RenderDate,
+    parsed: Mutex<HashSet<FileId>>,
+    missing: Mutex<Vec<PackageSpec>>,
 }
 
 impl ProjectWorld {
@@ -61,23 +63,119 @@ impl ProjectWorld {
             .build()
     }
 
-    /// Replace the Typst Project while retaining parsed source slots and prepared resources.
-    ///
-    /// When the root and Project File paths are unchanged, previously requested sources
-    /// are edited in place on the next render. A changed project layout replaces the file
-    /// store to avoid retaining removed paths. Prepared resources remain shared in both cases.
+    /// The current files and entrypoint. Cloning the project shares file contents.
+    pub fn project(&self) -> &Project {
+        &self.files.loader().project
+    }
+
+    /// Insert or replace a project file, including the root entrypoint.
+    pub fn set_file(
+        &mut self,
+        path: impl AsRef<str>,
+        bytes: impl Into<Vec<u8>>,
+    ) -> Result<(), ProjectValidationError> {
+        self.files.loader_mut().project.set_file(path, bytes)?;
+        self.refresh_files();
+        Ok(())
+    }
+
+    /// Remove a file, returning false if absent. Switch the root before removing it.
+    pub fn remove_file(&mut self, path: impl AsRef<str>) -> Result<bool, ProjectValidationError> {
+        let removed = self.files.loader_mut().project.remove_file(path)?;
+        if removed {
+            self.refresh_files();
+        }
+        Ok(removed)
+    }
+
+    /// Make an existing project file the root without invalidating parsed sources.
+    pub fn set_main(&mut self, path: impl AsRef<str>) -> Result<(), ProjectValidationError> {
+        self.files.loader_mut().project.set_main(path)?;
+        self.main = file_id_for_project_path(self.project().root_path());
+        Ok(())
+    }
+
+    /// Replace the project, retaining the file store across path and root changes.
     pub fn replace_project(&mut self, project: Project) -> Result<(), ProjectValidationError> {
         project.validate()?;
         self.main = file_id_for_project_path(project.root_path());
-        if self.files.loader().has_same_project_layout(&project) {
-            self.files.loader_mut().replace_project(project);
-            self.files.reset();
-        } else {
-            let loader = self.files.loader().for_project(project);
-            self.files = FileStore::new(loader);
-        }
+        self.files.loader_mut().project = project;
+        self.refresh_files();
         Ok(())
     }
+
+    /// The current base environment, excluding per-world package overrides.
+    pub fn environment(&self) -> &RenderEnvironment {
+        &self.files.loader().environment
+    }
+
+    /// Replace inputs, fonts, date and base packages, retaining Typst library features.
+    pub fn replace_environment(&mut self, environment: RenderEnvironment) {
+        let packages_changed =
+            self.environment().package_bundles() != environment.package_bundles();
+        self.library = project_library(&environment, self.library.features.clone());
+        self.files.loader_mut().environment = environment;
+        if packages_changed {
+            self.refresh_files();
+        }
+    }
+
+    /// The per-world packages that take precedence over the environment.
+    pub fn package_overrides(&self) -> &PackageBundleSet {
+        &self.files.loader().overrides
+    }
+
+    /// Replace all per-world packages. Each overrides the entire same-spec bundle
+    /// in the environment, even after an environment change. Pass an empty set to clear.
+    pub fn replace_package_overrides(&mut self, bundles: PackageBundleSet) {
+        self.files.loader_mut().overrides = bundles;
+        self.refresh_files();
+    }
+
+    /// Drain unresolved package requests since the previous call, once per spec.
+    /// Includes cached failures, but not missing files in a known bundle.
+    pub fn take_missing_packages(&mut self) -> Vec<PackageSpec> {
+        std::mem::take(self.missing.get_mut().expect("missing packages lock"))
+    }
+
+    fn observe<T>(&self, id: FileId, result: FileResult<T>) -> FileResult<T> {
+        if let Err(FileError::Package(_)) = &result
+            && let Some(spec) = file_id_package(id)
+        {
+            let mut missing = self.missing.lock().expect("missing packages lock");
+            if !missing.contains(spec) {
+                missing.push(spec.clone());
+            }
+        }
+        result
+    }
+
+    fn refresh_files(&mut self) {
+        // A second typst-kit reset discards stale sources that haven't been
+        // requested again. Restore only previously parsed, available sources so
+        // batched edits preserve their spans and never trigger lazy resolution.
+        self.files.reset();
+        self.parsed
+            .get_mut()
+            .expect("parsed files lock")
+            .retain(|&id| {
+                if let Some(spec) = file_id_package(id)
+                    && !self.files.loader().has_package(spec)
+                {
+                    return false;
+                }
+                self.files.source(id).is_ok()
+            });
+    }
+}
+
+fn project_library(environment: &RenderEnvironment, features: Features) -> LazyHash<Library> {
+    LazyHash::new(
+        Library::builder()
+            .with_inputs(environment.inputs().clone())
+            .with_features(features)
+            .build(),
+    )
 }
 
 /// Builder for a crate-owned Project World.
@@ -122,17 +220,8 @@ impl ProjectWorldBuilder {
     pub fn build(self) -> Result<ProjectWorld, ProjectValidationError> {
         self.project.validate()?;
 
-        // Lazy typst-kit font store: face metadata now, full fonts on first use.
-        let fonts = self.environment.font_set().clone();
-        let _ = fonts.font_store();
         let main = file_id_for_project_path(self.project.root_path());
-        let render_date = self.environment.render_date();
-        let library = LazyHash::new(
-            Library::builder()
-                .with_inputs(self.environment.inputs().clone())
-                .with_features(self.typst_features)
-                .build(),
-        );
+        let library = project_library(&self.environment, self.typst_features);
 
         let loader = ExplicitFileLoader::new(self.project, self.environment);
         #[cfg(feature = "lazy-packages")]
@@ -145,9 +234,9 @@ impl ProjectWorldBuilder {
         Ok(ProjectWorld {
             files,
             library,
-            fonts,
             main,
-            render_date,
+            parsed: Mutex::default(),
+            missing: Mutex::default(),
         })
     }
 }
@@ -158,7 +247,7 @@ impl World for ProjectWorld {
     }
 
     fn book(&self) -> &LazyHash<FontBook> {
-        self.fonts.font_store().book()
+        self.environment().font_set().font_store().book()
     }
 
     fn main(&self) -> FileId {
@@ -166,27 +255,45 @@ impl World for ProjectWorld {
     }
 
     fn source(&self, id: FileId) -> FileResult<Source> {
-        self.files.source(id)
+        let source = self.observe(id, self.files.source(id))?;
+        self.parsed.lock().expect("parsed files lock").insert(id);
+        Ok(source)
     }
 
     fn file(&self, id: FileId) -> FileResult<Bytes> {
-        self.files.file(id)
+        self.observe(id, self.files.file(id))
     }
 
     fn font(&self, index: usize) -> Option<Font> {
-        self.fonts.font_store().font(index)
+        self.environment().font_set().font_store().font(index)
     }
 
     fn today(&self, _offset: Option<Duration>) -> Option<Datetime> {
-        Some(self.render_date.to_datetime())
+        Some(self.environment().render_date().to_datetime())
+    }
+}
+
+#[cfg(feature = "ide")]
+impl typst_ide::IdeWorld for ProjectWorld {
+    fn upcast(&self) -> &dyn World {
+        self
+    }
+
+    fn files(&self) -> Vec<FileId> {
+        self.project()
+            .files()
+            .iter()
+            .map(|file| file_id_for_project_path(file.path()))
+            .collect()
     }
 }
 
 struct ExplicitFileLoader {
     project: Project,
     environment: RenderEnvironment,
+    overrides: PackageBundleSet,
     #[cfg(feature = "lazy-packages")]
-    lazy: Option<std::sync::Arc<LazyPackageResolver>>,
+    lazy: Option<LazyPackageResolver>,
 }
 
 impl ExplicitFileLoader {
@@ -194,32 +301,32 @@ impl ExplicitFileLoader {
         Self {
             project,
             environment,
+            overrides: PackageBundleSet::new(),
             #[cfg(feature = "lazy-packages")]
             lazy: None,
         }
     }
 
-    fn replace_project(&mut self, project: Project) {
-        self.project = project;
+    fn package_bundle(&self, spec: &PackageSpec) -> Option<&PackageBundle> {
+        self.overrides
+            .get(spec)
+            .or_else(|| self.environment.package_bundle(spec))
     }
 
-    fn has_same_project_layout(&self, project: &Project) -> bool {
-        self.project.root_path() == project.root_path()
-            && self.project.files().len() == project.files().len()
-            && self.project.files().iter().all(|file| {
-                project
-                    .file_bytes(file.path().get_without_slash())
-                    .is_some()
-            })
-    }
-
-    fn for_project(&self, project: Project) -> Self {
-        Self {
-            project,
-            environment: self.environment.clone(),
-            #[cfg(feature = "lazy-packages")]
-            lazy: self.lazy.clone(),
+    fn has_package(&self, spec: &PackageSpec) -> bool {
+        if self.package_bundle(spec).is_some() {
+            return true;
         }
+        #[cfg(feature = "lazy-packages")]
+        if let Some(lazy) = &self.lazy {
+            return lazy
+                .resolved
+                .lock()
+                .expect("lazy package lock")
+                .get(spec)
+                .is_some();
+        }
+        false
     }
 
     #[cfg(feature = "lazy-packages")]
@@ -227,12 +334,12 @@ impl ExplicitFileLoader {
         mut self,
         source: std::sync::Arc<dyn crate::SyncPackageSource>,
     ) -> Self {
-        self.lazy = Some(std::sync::Arc::new(LazyPackageResolver::new(source)));
+        self.lazy = Some(LazyPackageResolver::new(source));
         self
     }
 
     fn package_file(&self, package: &PackageSpec, path: &str) -> FileResult<Bytes> {
-        if let Some(bundle) = self.environment.package_bundle(package) {
+        if let Some(bundle) = self.package_bundle(package) {
             return bundle_file_bytes(bundle, package, path);
         }
 
@@ -241,7 +348,7 @@ impl ExplicitFileLoader {
             return lazy.package_file(package, path);
         }
 
-        Err(package_file_not_found(package, path))
+        Err(FileError::Package(PackageError::NotFound(package.clone())))
     }
 }
 
@@ -308,7 +415,6 @@ fn package_resolve_file_error(
     error: &crate::PackageResolveError,
 ) -> FileError {
     use crate::PackageResolveError;
-    use typst::diag::PackageError;
 
     let package_error = match error {
         PackageResolveError::NotFound { .. } => PackageError::NotFound(package.clone()),
@@ -333,23 +439,21 @@ fn bundle_file_bytes(
     path: &str,
 ) -> FileResult<Bytes> {
     bundle
-        .file_bytes(path)
-        .map(|bytes| Bytes::new(bytes.to_vec()))
+        .shared_file_bytes(path)
+        .map(Bytes::new)
         .ok_or_else(|| package_file_not_found(package, path))
 }
 
 impl FileLoader for ExplicitFileLoader {
     fn load(&self, id: FileId) -> FileResult<Bytes> {
-        let path = file_id_path(id);
-
         if let Some(package) = file_id_package(id) {
-            return self.package_file(package, &path);
+            return self.package_file(package, id.vpath().get_without_slash());
         }
 
         self.project
-            .file_bytes(&path)
-            .map(|bytes| Bytes::new(bytes.to_vec()))
-            .ok_or_else(|| FileError::NotFound(PathBuf::from(path)))
+            .file(id.vpath())
+            .map(|file| file.shared_bytes())
+            .ok_or_else(|| FileError::NotFound(PathBuf::from(id.vpath().get_without_slash())))
     }
 }
 
@@ -529,12 +633,7 @@ impl<W> WorldOverlay<W> {
     fn package_file(&self, package: &PackageSpec, path: &str) -> Option<FileResult<Bytes>> {
         let bundle = self.package_bundles.get(package)?;
 
-        Some(
-            bundle
-                .file_bytes(path)
-                .map(|bytes| Bytes::new(bytes.to_vec()))
-                .ok_or_else(|| package_file_not_found(package, path)),
-        )
+        Some(bundle_file_bytes(bundle, package, path))
     }
 }
 
@@ -865,6 +964,38 @@ mod lazy_tests {
             .file(package_file_id("@preview/example:0.1.0", "missing.typ"))
             .expect_err("missing file in resolved package should fail");
         assert_eq!(*source.calls.lock().expect("test lock"), 1);
+    }
+
+    #[test]
+    fn removing_an_explicit_package_does_not_trigger_lazy_resolution() {
+        let source = Arc::new(CountingSource {
+            inner: MemoryPackages::new([]).unwrap(),
+            calls: Mutex::new(0),
+        });
+        let mut world = lazy_world(Arc::clone(&source));
+        let spec = "@preview/example:0.1.0";
+        let id = package_file_id(spec, "lib.typ");
+        let bundle = PackageBundle::builder(spec.parse().unwrap())
+            .file("lib.typ", "Explicit")
+            .build()
+            .unwrap();
+        world.replace_environment(
+            RenderEnvironment::builder()
+                .package_bundle(bundle)
+                .build()
+                .unwrap(),
+        );
+        assert_eq!(world.source(id).unwrap().text(), "Explicit");
+        world.replace_environment(RenderEnvironment::default());
+        assert_eq!(*source.calls.lock().unwrap(), 0);
+        assert!(world.take_missing_packages().is_empty());
+        assert!(world.source(id).is_err());
+        assert!(world.file(id).is_err());
+        assert_eq!(*source.calls.lock().unwrap(), 1);
+        assert_eq!(
+            world.take_missing_packages(),
+            [spec.parse::<PackageSpec>().unwrap()]
+        );
     }
 
     #[test]

@@ -123,6 +123,11 @@ impl RenderEnvironment {
         self.package_bundles.get(spec)
     }
 
+    /// Return the explicit bundles, in insertion order.
+    pub fn package_bundles(&self) -> &[PackageBundle] {
+        self.package_bundles.bundles()
+    }
+
     /// Return the Font Set used while rendering.
     pub fn font_set(&self) -> &FontSet {
         &self.font_set

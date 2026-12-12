@@ -23,6 +23,7 @@ thiserror = "2"
 typst = "=0.15.1"
 typst-assets = "=0.15.1"
 typst-html = "=0.15.1"
+typst-ide = "=0.15.1"
 typst-kit = { version = "=0.15.1", default-features = false }
 typst-layout = "=0.15.1"
 typst-library = "=0.15.1"
