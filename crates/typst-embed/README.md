@@ -125,7 +125,7 @@ warnings. The document can be reused for multiple exports:
 | --- | --- |
 | `pdf` | `export_pdf(&world, &document, &PdfOptions::default())` uses automatic identification. Pass custom Typst PDF options as needed. |
 | `page-images` | `export_page_images(&document, PageImageOptions::new(1.5))` gives one PNG per page at 108 ppi (pixels per point × 72). |
-| `svg` | `export_svg(&document)` gives one `SvgPage` per page with `svg`, `width_pt`, and `height_pt`. `export_svg_page(page)` handles a single page. |
+| `svg` | `export_svg(&document)` gives one `SvgPage` per page with `svg`, `width_pt`, and `height_pt`. Use `export_svg_page(page)` or `export_svg_page_with_options(page, &SvgOptions { render_bleed: true, pretty: false })` for one page. Dimensions include any rendered bleed. |
 | `html` | A separate target: build with `environment.world_builder(project).html().build()`, then `compile_html(&world)` and `export_html(&world, &compiled.document)` for pretty semantic HTML. |
 
 For example, enable `pdf,svg,bundled-fonts` to produce a PDF and SVG pages from one layout:

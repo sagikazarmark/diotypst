@@ -1,0 +1,21 @@
+[package]
+name = "typst-live"
+version = { workspace = true }
+description = "Incremental Typst previews and source navigation for native and wasm applications"
+edition = { workspace = true }
+rust-version = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+keywords = ["typst", "typesetting", "rendering", "svg", "wasm"]
+categories = ["compilers", "rendering", "wasm"]
+
+[dependencies]
+comemo = "0.5.1"
+thiserror = { workspace = true }
+typst = { workspace = true }
+typst-embed = { workspace = true, features = ["ide", "svg"] }
+typst-ide = { workspace = true }
+web-time = "1"
+
+[dev-dependencies]
+typst-assets = { workspace = true, features = ["fonts"] }

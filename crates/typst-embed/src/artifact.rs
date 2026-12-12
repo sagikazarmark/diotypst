@@ -137,7 +137,7 @@ impl PageImage {
     }
 }
 
-/// One exported SVG and its original page dimensions in typographic points.
+/// One exported SVG and its image dimensions in typographic points.
 #[cfg(feature = "svg")]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SvgPage {

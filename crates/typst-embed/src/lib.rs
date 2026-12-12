@@ -53,7 +53,7 @@ pub use render::{export_page_images, render_page_images, render_page_images_worl
 #[cfg(feature = "pdf")]
 pub use render::{export_pdf, render_pdf, render_pdf_world};
 #[cfg(feature = "svg")]
-pub use render::{export_svg, export_svg_page};
+pub use render::{export_svg, export_svg_page, export_svg_page_with_options};
 #[cfg(feature = "html")]
 pub use typst_html::HtmlDocument;
 #[cfg(feature = "ide")]
@@ -61,6 +61,8 @@ pub use typst_ide::IdeWorld;
 pub use typst_layout::PagedDocument;
 #[cfg(feature = "pdf")]
 pub use typst_pdf::PdfOptions;
+#[cfg(feature = "svg")]
+pub use typst_svg::SvgOptions;
 pub use world::{ProjectWorld, ProjectWorldBuilder, WorldOverlay};
 
 // Package acquisition lives in typst-package-source (a typst-syntax-tier crate, so

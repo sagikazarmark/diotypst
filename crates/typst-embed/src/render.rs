@@ -121,9 +121,21 @@ pub fn export_svg(document: &PagedDocument) -> Vec<SvgPage> {
 /// Export just one page, for callers that reuse unchanged page images.
 #[cfg(feature = "svg")]
 pub fn export_svg_page(page: &typst_layout::Page) -> SvgPage {
-    let size = page.frame.size();
+    export_svg_page_with_options(page, &crate::SvgOptions::default())
+}
+
+/// Export one page with explicit SVG settings. Dimensions include any rendered bleed.
+#[cfg(feature = "svg")]
+pub fn export_svg_page_with_options(
+    page: &typst_layout::Page,
+    options: &crate::SvgOptions,
+) -> SvgPage {
+    let mut size = page.frame.size();
+    if options.render_bleed {
+        size += page.bleed.sum_by_axis();
+    }
     SvgPage {
-        svg: typst_svg::svg(page, &typst_svg::SvgOptions::default()),
+        svg: typst_svg::svg(page, options),
         width_pt: size.x.to_pt(),
         height_pt: size.y.to_pt(),
     }
