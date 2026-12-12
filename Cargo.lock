@@ -3428,6 +3428,7 @@ dependencies = [
  "typst-package-source",
  "typst-pdf",
  "typst-render",
+ "typst-svg",
 ]
 
 [[package]]

@@ -14,8 +14,9 @@ categories = ["compilers", "rendering", "wasm"]
 default = []
 # Render Capabilities: each format's backend is a feature, so builds carry only the
 # render backends they use. `render_artifact` reports absent backends explicitly.
-pdf = ["dep:typst-layout", "dep:typst-pdf"]
-page-images = ["dep:typst-layout", "dep:typst-render"]
+pdf = ["dep:typst-pdf"]
+page-images = ["dep:typst-render"]
+svg = ["dep:typst-svg"]
 html = ["dep:typst-html"]
 # Include Typst's standard text, math, and monospace fonts in the binary.
 bundled-fonts = ["typst-kit/embedded-fonts"]
@@ -48,15 +49,20 @@ thiserror = { workspace = true }
 typst = { workspace = true }
 typst-html = { workspace = true, optional = true }
 typst-kit = { workspace = true }
-typst-layout = { workspace = true, optional = true }
+typst-layout = { workspace = true }
 typst-pack = { version = "0.8.0", default-features = false, optional = true }
 typst-pdf = { workspace = true, optional = true }
 typst-render = { workspace = true, optional = true }
+typst-svg = { workspace = true, optional = true }
 
 [dev-dependencies]
 pollster = { workspace = true }
 tempfile = { workspace = true }
 typst-assets = { workspace = true, features = ["fonts"] }
+
+[[example]]
+name = "compile_once"
+required-features = ["pdf", "svg", "bundled-fonts"]
 
 [package.metadata.docs.rs]
 # The API is feature-gated throughout; document all of it, and label each item

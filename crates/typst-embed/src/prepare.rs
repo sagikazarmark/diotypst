@@ -221,7 +221,12 @@ mod tests {
     #[allow(unused_imports)]
     use std::str::FromStr;
 
-    #[cfg(feature = "html")]
+    #[cfg(any(
+        feature = "html",
+        feature = "pdf",
+        feature = "page-images",
+        feature = "svg"
+    ))]
     fn test_package_bundle(name: &str, version: &str, lib: &str) -> PackageBundle {
         let spec = PackageSpec::from_str(&format!("@preview/{name}:{version}"))
             .expect("test spec should parse");
@@ -238,7 +243,12 @@ mod tests {
             .expect("test package bundle should be valid")
     }
 
-    #[cfg(feature = "html")]
+    #[cfg(any(
+        feature = "html",
+        feature = "pdf",
+        feature = "page-images",
+        feature = "svg"
+    ))]
     fn empty_environment() -> RenderEnvironment {
         RenderEnvironment::builder()
             .build()
@@ -441,7 +451,7 @@ mod tests {
         ));
     }
 
-    #[cfg(any(feature = "pdf", feature = "page-images"))]
+    #[cfg(any(feature = "pdf", feature = "page-images", feature = "svg"))]
     #[test]
     fn prepare_packages_observes_dependencies_for_the_paged_target() {
         let example = test_package_bundle("example", "1.0.0", "#let answer = [42]");

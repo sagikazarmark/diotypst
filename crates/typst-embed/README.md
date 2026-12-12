@@ -5,13 +5,13 @@
 
 **Embed Typst in an application: explicit projects, worlds, and rendering across native and wasm targets.**
 
-This crate owns the target-agnostic path from an explicit Typst Project and Render Environment to a complete Typst `World` and its Render Artifacts (PDF, Page Images, semantic HTML), including diagnostics and the package preparation loop. It does not read host files or fetch packages implicitly during Typst world lookup. It extends [typst-kit](https://docs.rs/typst-kit) with the explicit, in-memory, wasm-safe path that closed-world and in-browser rendering need.
+This crate owns the target-agnostic path from an explicit Typst Project and Render Environment to a complete Typst `World` and its Render Artifacts (PDF, PNG, SVG, semantic HTML), including diagnostics and the package preparation loop. It does not read host files or fetch packages implicitly during Typst world lookup. It extends [typst-kit](https://docs.rs/typst-kit) with the explicit, in-memory, wasm-safe path that closed-world and in-browser rendering need.
 
 ## Install
 
 ```toml
 [dependencies]
-typst-embed = "0.1"
+typst-embed = "0.2"
 ```
 
 ## Quick Start
@@ -39,7 +39,7 @@ the file store without rebuilding prepared environment resources.
 
 ## Feature Flags
 
-- `pdf`, `page-images`, `html`: opt-in Render Capability backends; see below.
+- `pdf`, `page-images`, `svg`, `html`: independently selectable exports; see below.
 - `bundled-fonts`: include Typst's standard fonts; omit it when the application
   supplies an explicit Font Set at runtime.
 - `serde`: serializable projects, environments, and Package Policies.
@@ -74,11 +74,59 @@ the file store without rebuilding prepared environment resources.
 
 ## Render Capabilities
 
-Each Render Artifact format's backend is an opt-in feature: `pdf`, `page-images`, and
-`html`, so builds carry only the render backends they use. The typed functions
-(`render_pdf`, …) exist only with their feature; `render_artifact` stays available on every
-build and reports an absent backend as an explicit `RenderError::UnsupportedFormat`, never a
-silent fallback.
+`compile_paged(&world)` works without export features. It returns a `Compilation<PagedDocument>`
+with the document and all warnings, or a `Vec<RenderDiagnostic>` containing errors followed by
+warnings. The document can be reused for multiple exports:
+
+| Feature | Export from an existing document |
+| --- | --- |
+| `pdf` | `export_pdf(&world, &document, &PdfOptions::default())` uses automatic identification. Pass custom Typst PDF options as needed. |
+| `page-images` | `export_page_images(&document, PageImageOptions::new(1.5))` gives one PNG per page at 108 ppi (pixels per point × 72). |
+| `svg` | `export_svg(&document)` gives one `SvgPage` per page with `svg`, `width_pt`, and `height_pt`. `export_svg_page(page)` handles a single page. |
+| `html` | A separate target: build with `environment.world_builder(project).html().build()`, then `compile_html(&world)` and `export_html(&world, &compiled.document)` for pretty semantic HTML. |
+
+For example, enable `pdf,svg,bundled-fonts` to produce a PDF and SVG pages from one layout:
+
+```rust
+# #[cfg(all(feature = "pdf", feature = "svg", feature = "bundled-fonts"))]
+# {
+use typst_embed::{Project, RenderEnvironment, PdfOptions, compile_paged, export_pdf, export_svg};
+
+let world = RenderEnvironment::default().world(Project::from_source("= Hello"))?;
+let compiled = compile_paged(&world).expect("valid Typst");
+let pdf = export_pdf(&world, &compiled.document, &PdfOptions::default())?;
+let pages = export_svg(&compiled.document);
+assert!(pdf.bytes().starts_with(b"%PDF-"));
+assert!(pages[0].svg.starts_with("<svg"));
+# }
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+Run the [example](examples/compile_once.rs) from the workspace to write `scaled.pdf` and
+`scaled.svg` to `target/exports`, both from the same 100 × 50 pt page:
+
+```sh
+cargo run -p typst-embed --features pdf,svg,bundled-fonts --example compile_once -- target/exports
+```
+
+Reuse a layout only while the project, inputs, fonts, packages, date, features and target
+still match. PDF and HTML export use the original world to locate exporter errors. Rebuilding
+it can lose incremental span identities. Export failures report their own diagnostics; keep
+`compiled.warnings` alongside them.
+
+The one-shot `render_*` functions still reject unknown fonts. `render_artifact` accepts PDF,
+PNG or HTML and returns `RenderError::UnsupportedFormat` for disabled backends. SVG is a
+typed export only. For application-specific font policy, use the compilation APIs and check
+`RenderDiagnostic::missing_font()` without discarding other messages.
+
+### Diagnostic locations
+
+`to_render_diagnostics(&world, messages)` accepts Typst diagnostics from any `World`, including
+export errors. Each message retains its severity, hints and available source identity. Package
+files have a separate package spec and path, without a project path. `byte_range()` is an
+optional half-open range of UTF-8 bytes within that file. `source_range()` uses zero-based
+lines and Unicode scalar columns with an exclusive end. In `é🙂 #oops`, `oops` spans bytes
+`8..12` and columns `4..8`; add one only for display (`1:5`).
 
 ## Package Sources
 

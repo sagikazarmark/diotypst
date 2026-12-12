@@ -136,3 +136,15 @@ impl PageImage {
         self.height
     }
 }
+
+/// One exported SVG and its original page dimensions in typographic points.
+#[cfg(feature = "svg")]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SvgPage {
+    /// The complete SVG image.
+    pub svg: String,
+    /// Page width in points.
+    pub width_pt: f64,
+    /// Page height in points.
+    pub height_pt: f64,
+}
