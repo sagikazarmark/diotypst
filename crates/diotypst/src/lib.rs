@@ -64,8 +64,6 @@ pub use typst_package_source;
 pub use typst_package_source::FetchPackageSource;
 pub use typst_package_source::SERVER_PACKAGE_PROXY_BASE;
 
-#[cfg(feature = "archive")]
-pub use typst_embed::PackageArchiveError;
 #[cfg(feature = "system-downloader")]
 pub use typst_embed::SystemDownloader;
 #[cfg(feature = "download")]
@@ -92,6 +90,8 @@ pub use typst_embed::{
     HtmlArtifact, PageImage, PageImageOptions, PageImagesArtifact, PdfArtifact, RenderArtifact,
     RenderFormat,
 };
+#[cfg(feature = "archive")]
+pub use typst_embed::{PackageArchive, PackageArchiveError, PackageArchiveLimits};
 pub use typst_embed::{PackageBundle, PackageBundleBuilder, PackageBundleError, PackageSpec};
 pub use typst_embed::{
     PackageDependencyObservation, PackageDependencyTarget, RenderError,

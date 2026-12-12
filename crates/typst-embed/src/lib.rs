@@ -65,9 +65,8 @@ pub use world::{ProjectWorld, ProjectWorldBuilder, WorldOverlay};
 
 // Package acquisition lives in typst-package-source (a typst-syntax-tier crate, so
 // package tooling compiles without this crate's compiler and render backends); the
-// whole surface is re-exported here for one-import ergonomics.
-#[cfg(feature = "archive")]
-pub use typst_package_source::PackageArchiveError;
+// whole crate and common types are re-exported for one-import ergonomics.
+pub use typst_package_source;
 #[cfg(feature = "system-downloader")]
 pub use typst_package_source::SystemDownloader;
 #[cfg(feature = "download")]
@@ -84,6 +83,8 @@ pub use typst_package_source::{
 };
 #[cfg(feature = "fs-packages")]
 pub use typst_package_source::{FsPackages, SystemPackages};
+#[cfg(feature = "archive")]
+pub use typst_package_source::{PackageArchive, PackageArchiveError, PackageArchiveLimits};
 #[cfg(feature = "rustls-downloader")]
 pub use typst_package_source::{RustlsCertError, RustlsDownloader};
 #[cfg(feature = "vendor")]

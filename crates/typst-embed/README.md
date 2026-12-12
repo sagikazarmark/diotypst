@@ -180,7 +180,7 @@ fetches. Sources compose in ordered chains and can be gated by an allowlist/deny
 
 The whole package layer lives in the [`typst-package-source`] crate, a typst-syntax-tier
 dependency, so package tooling (registries, proxies, vendoring, serverless workers) compiles
-without the Typst compiler, and is re-exported here in full:
+without the Typst compiler. The crate is re-exported as `typst_embed::typst_package_source`:
 
 [`typst-package-source`]: https://crates.io/crates/typst-package-source
 
@@ -207,7 +207,8 @@ Available sources:
 
 - `MemoryPackages`: explicit in-memory Package Bundles.
 - `PackageBundle::from_tar_gz` (feature `archive`, wasm-safe): parse verbatim Typst Universe
-  `.tar.gz` archives, typically embedded with `include_bytes!`.
+  `.tar.gz` archives, typically embedded with `include_bytes!`. Use `PackageArchive`
+  for custom limits or to read the files before assigning a spec.
 - `FsPackages` (feature `fs-packages`, re-exported from typst-kit): unpacked packages from a
   Typst CLI-style package directory, including the system data and cache directories.
 - `SystemPackages` (feature `fs-packages`, re-exported from typst-kit): the full Typst CLI
@@ -220,8 +221,9 @@ Available sources:
   provide a built-in native HTTPS downloader, over rustls and over the OS TLS stack.
 - `vendor_package_archives` (feature `vendor`): pre-download verbatim archives for embedding.
 
-The async `PackageSource` trait is the World Preparation seam (browser fetch implementations
-live in `diotypst`); `SyncPackageSource` additionally supports the opt-in
+The async `PackageSource` trait is the World Preparation seam. Enable `browser` on
+`typst-package-source` for `FetchPackageSource` on wasm32, or use the `diotypst`
+`archive` re-export. `SyncPackageSource` additionally supports the opt-in
 `lazy-packages` mid-render resolution.
 
 ## Project Packs

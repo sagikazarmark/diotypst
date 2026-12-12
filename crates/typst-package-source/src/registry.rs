@@ -164,16 +164,22 @@ impl SyncPackageSource for RegistryPackages {
         })?;
 
         if let Some(cache) = &self.cache {
-            let decoder = flate2::read::GzDecoder::new(bytes.as_slice());
-            let mut archive = tar::Archive::new(decoder);
-
+            // Store exactly the validated files. A second, unbounded unpack
+            // could interpret extension records differently from the reader.
             cache
                 .store(spec, |dir| {
-                    archive.unpack(dir).map_err(|error| {
-                        typst_library::diag::PackageError::MalformedArchive(Some(
-                            error.to_string().into(),
-                        ))
-                    })
+                    use std::io::Write;
+                    let failed = |error: std::io::Error| {
+                        typst_library::diag::PackageError::Other(Some(error.to_string().into()))
+                    };
+                    for (path, data) in bundle.files() {
+                        let file = dir.join(path);
+                        std::fs::create_dir_all(file.parent().unwrap()).map_err(failed)?;
+                        std::fs::File::create_new(file)
+                            .and_then(|mut file| file.write_all(data))
+                            .map_err(failed)?;
+                    }
+                    Ok(())
                 })
                 .map_err(|error| PackageResolveError::Retrieval {
                     spec: spec.clone(),

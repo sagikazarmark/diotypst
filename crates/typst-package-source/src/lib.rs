@@ -28,8 +28,10 @@ mod source;
 #[cfg(feature = "vendor")]
 mod vendor;
 
+#[cfg(feature = "inspect")]
+pub use archive::InspectedPackage;
 #[cfg(feature = "archive")]
-pub use archive::PackageArchiveError;
+pub use archive::{PackageArchive, PackageArchiveError, PackageArchiveLimits};
 #[cfg(all(target_arch = "wasm32", feature = "browser"))]
 pub use fetch::FetchPackageSource;
 pub use package::{

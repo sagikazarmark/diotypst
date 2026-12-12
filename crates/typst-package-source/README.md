@@ -51,6 +51,8 @@ let resolved = source.resolve_sync(&"@preview/example:1.0.0".parse().expect("spe
 - `serde`: serializable Package Policies and Bundles.
 - `archive` (wasm-safe): parse verbatim Typst Universe `.tar.gz` archives into Package
   Bundles.
+- `inspect`: adds `typst.toml` inspection to `archive`.
+- `zip`: adds stored and deflated ZIP input to `inspect`.
 - `browser` (wasm32): adds `FetchPackageSource` and enables `archive`. No Dioxus,
   compiler or native downloader is needed.
 - `fs-packages` (native): serve unpacked packages from Typst CLI-style package
@@ -105,6 +107,48 @@ let bundle = source.resolve(&"@preview/example:1.0.0".parse()?).await?;
 `universe()` uses `https://packages.typst.org` and `with_base_url` accepts
 a mirror. Direct requests require CORS. Denied specs make no request.
 
+## Inspect an upload
+
+With `inspect`, read files first, then choose the namespace using the declared
+name and version. The host decides file types, policies and user-facing messages.
+
+```rust
+use typst_package_source::{PackageArchive, PackageArchiveError, PackageBundle};
+
+fn upload(bytes: &[u8], namespace: &str) -> Result<PackageBundle, PackageArchiveError> {
+    let archive = PackageArchive::from_tar_gz(bytes, Default::default())?;
+    let package = archive.inspect()?;
+    let info = &package.manifest().package;
+    println!("{}:{} ({})", info.name, info.version, info.entrypoint);
+    package.into_bundle(namespace)
+}
+```
+
+For ZIP use `PackageArchive::from_zip` (`zip`). To ignore Finder metadata,
+call `archive.retain_files(|p| !p.starts_with("__MACOSX/") && !p.ends_with(".DS_Store"))`
+on the mutable archive before inspection. All entries count against the limits.
+`inspect()` accepts a root manifest or removes one enclosing folder shared by
+every file. It checks UTF-8, TOML (at most 1 MiB), package name, version and
+entrypoint existence using Typst path resolution. `into_bundle("local")` on
+the inspected package validates the exact spec and compiler requirement.
+
+For registry archives, `PackageBundle::from_tar_gz(spec, bytes)` still keeps
+all regular files in archive order, including any enclosing folder, without
+requiring a manifest. `PackageArchive::from_tar_gz(bytes, limits)` exposes the
+same tree via `files()` and accepts custom `PackageArchiveLimits`; call
+`into_bundle(spec)` directly to skip inspection.
+
+**Reader limits and compatibility:** both formats default to 512 MiB input,
+100,000 records, 256 MiB per file and 256 MiB total expanded data. Limit
+incoming bytes before buffering them too. ZIP indexes the bounded input before
+checking member count. Tar counts directories and extension records including
+their payloads, limits extensions to 64 KiB, and bounds the inflated stream.
+GNU long names precede local PAX paths; a PAX size must agree with the header.
+Links and special entries previously skipped by the tar reader now fail.
+Both readers reject ambiguous trees, absolute paths, drive prefixes, backslashes,
+`..` components and paths longer than 4096 bytes. Tar names must be UTF-8 on
+every platform. `./` is accepted; normalized duplicates are rejected.
+
 ## Proxy Core
 
 `ProxyArchiveRequest` is the transport-free core of a package proxy: archive-name parsing
@@ -117,8 +161,9 @@ construction, and the response header constants. Adapters do the IO: an axum rou
 This crate is the package-acquisition tier of the
 [diotypst](https://github.com/sagikazarmark/diotypst) workspace:
 `typst-package-source` (typst-syntax tier) → `typst-embed` (worlds and rendering) →
-`diotypst` (Dioxus integration). `typst-embed` re-exports this crate's entire surface, so
-its consumers never need a direct dependency.
+`diotypst` (Dioxus integration). Both higher-level crates re-export this crate.
+Enable `browser`, `inspect` or `zip` directly on `typst-package-source` for
+standalone acquisition or upload handling.
 
 ## License
 
