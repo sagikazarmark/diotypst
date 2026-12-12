@@ -9,13 +9,32 @@ repository = { workspace = true }
 keywords = ["typst", "typesetting", "rendering", "svg", "wasm"]
 categories = ["compilers", "rendering", "wasm"]
 
+[features]
+default = []
+driver = ["dep:tokio", "dep:pollster", "dep:gloo-timers", "dep:wasm-bindgen-futures"]
+
 [dependencies]
 comemo = "0.5.1"
 thiserror = { workspace = true }
+tokio = { version = "1.37", features = ["sync", "macros"], optional = true }
 typst = { workspace = true }
 typst-embed = { workspace = true, features = ["ide", "svg"] }
 typst-ide = { workspace = true }
 web-time = "1"
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gloo-timers = { version = "0.3", features = ["futures"], optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+
 [dev-dependencies]
 typst-assets = { workspace = true, features = ["fonts"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# A synchronous lookup lets the race test pause a real compile mid-flight.
+typst-embed = { workspace = true, features = ["lazy-packages"] }
+
+[package.metadata.docs.rs]
+all-features = true

@@ -1,8 +1,8 @@
 # typst-live
 
-Synchronous incremental Typst previews and source navigation, on native and wasm.
-The host owns one `Session` per project and decides when to compile it.
-This crate enables only `ide` and `svg` on `typst-embed`. No UI, scheduler,
+Incremental Typst previews and source navigation, on native and wasm.
+Own one `Session` per project or give it to the optional `Driver`.
+The library enables only `ide` and `svg` on `typst-embed`. No UI, scheduler,
 pack reader or downloader is required. Supply a prepared `ProjectWorld` with
 explicit fonts, inputs, date and package bundles.
 
@@ -69,3 +69,79 @@ incremental source; reparsing the same text can assign different spans.
   using `layout.world()`. For PDF, enable `pdf` on `typst-embed` and call
   `export_pdf(layout.world(), layout.document(), &options)` through the same
   checked borrow. HTML needs its own compilation.
+
+## Scheduled previews (`driver` feature)
+
+Enable `features = ["driver"]` on `typst-live` (workspace 0.2.0, Rust 1.92+,
+Typst 0.15.1). No async runtime is required. Native builds use one session
+thread. On `wasm32-unknown-unknown` a zero-delay timer lets queued edits share
+one compile; compilation runs inline and can block the browser's main thread.
+
+```rust
+# #[cfg(all(feature = "driver", not(target_arch = "wasm32")))]
+# pollster::block_on(async {
+use typst_live::{Driver, Session};
+# use typst_live::typst_embed::{FontSet, Project, RenderEnvironment};
+# let environment = RenderEnvironment::builder()
+#     .font_set(FontSet::from_font_files(typst_assets::fonts())).build().unwrap();
+# let project = Project::from_source("Draft");
+let driver = Driver::new(Session::new(environment.world(project)?));
+let mut view = driver.subscribe();
+driver.update(|s| s.edit("main.typ", 0..0, "Hello ").unwrap())?;
+
+while let Some(state) = view.next().await {
+    // Display state.snapshot.pages, including stale pages during edits.
+    if state.is_busy() { continue; }
+    if let Some(token) = state.current_generation() {
+        let points = driver.query(token, |layout| {
+            layout.positions_for_cursor("main.typ", 1)
+        }).await;
+        // None means superseded or shut down.
+        if let Some(points) = points { println!("{points:?}"); }
+    }
+    break;
+}
+# Ok::<(), Box<dyn std::error::Error>>(())
+# }).unwrap();
+```
+
+Keep a handle at the project owner. Clone it for editing, and call `subscribe`
+per viewer. Each subscription sees the current state and then only the latest
+change; a slow viewer never queues old page sets. A precompiled session is
+available immediately. Dropping a subscription does not stop work. Dropping
+the last handle or calling `shutdown()` stops the driver and cancels pending
+resolution. Synchronous work already running can finish; shutdown does not join it.
+
+- `update` accepts a `Send + 'static` callback for input changes. Submit every
+  edit in order; the driver drains queued changes before compiling. `Ok(())`
+  means queued, not that the edit validated. Handle edit errors in the callback.
+  Use `read` for FIFO input reads (e.g. cloning the project for saving).
+- `requested` counts queued changes including retries. `pending` is set at
+  submission, before the owner can apply them. The enclosed `snapshot` still
+  describes the last publication. Use **`DriverState::is_stale()`** for display
+  and **`current_generation()`** from the displayed state for interactions.
+  `query` checks the token before dispatch, on the owner and at answer delivery.
+  Return owned results; recheck the token after any further asynchronous work.
+- `is_busy()` includes fetching. An idle failure still has diagnostics and may
+  have stale images. Inspect `snapshot.missing_packages` even without a source.
+
+### Package ownership
+
+`Driver::new` acquires nothing. For live acquisition, use
+`Driver::with_packages(session, Arc::new(source))` with a `PackageSource`,
+for example `MemoryPackages` or a policy-gated source from `typst-package-source`.
+Enable `browser` on that crate for `FetchPackageSource` on wasm, or `download`
+for a native `SyncPackageSourceChain::universe(downloader)`. Native resolution
+runs on separate threads with `pollster`; browser futures run as local tasks.
+Use a closed world and one acquisition owner. For separate batch work use
+`typst_embed::prepare_packages` with its synchronous preflight compiles.
+
+Outstanding imports appear in `fetching`. Failures in `failures` are separate
+from Typst's located diagnostics. They stay cached by exact spec across edits;
+call `retry_package(spec)` to retry a still-missing import. Successful responses
+enrich the base environment and trigger another compile to discover transitive
+imports. `resolved` contains the acquired bundles for persistence. Preserve them
+when changing inputs via `s.world().environment().to_builder()`; replacing the
+entire environment replaces its packages too. Explicit overrides take precedence.
+A removed import or manual replacement cancels an outstanding request; obsolete
+responses cannot overwrite current contents.

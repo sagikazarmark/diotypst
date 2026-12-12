@@ -21,7 +21,8 @@ host filesystem or fetches packages implicitly.
   Project and Render Environment; no implicit filesystem or network access mid-render.
 - **Live previews**: [`typst-live`](crates/typst-live/README.md) keeps one incremental
   world, reuses SVG pages and resolves clicks against the exact compiled sources,
-  independently of Dioxus.
+  independently of Dioxus. Its optional `driver` coalesces edits and can resolve
+  missing packages through a caller-supplied source.
 - **Three Render Artifacts**: PDF, Page Images, and semantic HTML, each backend an
   opt-in feature, with structured diagnostics and stale-artifact handling.
 - **Explicit Package Sources**: in-memory bundles, embedded archives, package

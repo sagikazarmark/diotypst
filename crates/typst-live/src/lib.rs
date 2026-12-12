@@ -1,5 +1,7 @@
 #![doc = include_str!("../README.md")]
 
+#[cfg(feature = "driver")]
+mod driver;
 mod navigation;
 mod pages;
 
@@ -12,6 +14,8 @@ use typst_embed::{
 };
 use web_time::Instant;
 
+#[cfg(feature = "driver")]
+pub use driver::{Closed, Driver, DriverState, Updates};
 pub use navigation::{Jump, PagePoint};
 pub use pages::RenderedPage;
 pub use typst_embed::{self, SvgOptions};
