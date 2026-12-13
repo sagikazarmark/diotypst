@@ -74,8 +74,10 @@ incremental source; reparsing the same text can assign different spans.
 
 Enable `features = ["driver"]` on `typst-live` (workspace 0.2.0, Rust 1.92+,
 Typst 0.15.1). No async runtime is required. Native builds use one session
-thread. On `wasm32-unknown-unknown` a zero-delay timer lets queued edits share
-one compile; compilation runs inline and can block the browser's main thread.
+thread. On `wasm32-unknown-unknown` the driver batches edits across browser input
+events. It schedules compilation after 8 ms without an edit or 100 ms from the
+start of the batch, whichever comes first. FIFO reads still run during the wait.
+Browser timers can run late; compilation runs inline on the main thread.
 
 ```rust
 # #[cfg(all(feature = "driver", not(target_arch = "wasm32")))]
@@ -117,8 +119,10 @@ resolution. Synchronous work already running can finish; shutdown does not join 
   means queued, not that the edit validated. Handle edit errors in the callback.
   Use `read` for FIFO input reads (e.g. cloning the project for saving).
 - `requested` counts queued changes including retries. `pending` is set at
-  submission, before the owner can apply them. The enclosed `snapshot` still
-  describes the last publication. Use **`DriverState::is_stale()`** for display
+  submission, before the owner can apply them. Subscribers are notified once
+  when a batch becomes pending. `driver.state().requested` reflects further
+  submissions immediately. The enclosed `snapshot` describes the last publication.
+  Use **`DriverState::is_stale()`** for display
   and **`current_generation()`** from the displayed state for interactions.
   `query` checks the token before dispatch, on the owner and at answer delivery.
   Return owned results; recheck the token after any further asynchronous work.

@@ -63,8 +63,9 @@ impl DriverState {
 pub struct Updates(watch::Receiver<DriverState>);
 
 impl Updates {
-    /// Receive the current state first, then the newest change since the last
-    /// call. Intermediate states may be skipped. `None` means shutdown.
+    /// Receive the current state first, then the newest publication. A batch
+    /// notifies once on becoming pending; use [`Driver::state`] for the exact
+    /// submission count. Intermediate states may be skipped. `None` means shutdown.
     pub async fn next(&mut self) -> Option<DriverState> {
         self.0.changed().await.ok()?;
         let state = self.0.borrow_and_update();
@@ -173,14 +174,20 @@ impl Driver {
         let publisher = self.publisher.upgrade().ok_or(Closed)?;
         // Reserve before enqueueing. Publication uses the same watch lock, so
         // a racing compile cannot mark a newer submission complete.
-        if !publisher.send_if_modified(|state| {
+        let mut accepted = false;
+        publisher.send_if_modified(|state| {
             if state.closed {
                 return false;
             }
+            accepted = true;
             state.requested += 1;
+            // Keep state() exact, but wake views only on the transition to
+            // pending. The completed publication carries the final count.
+            let notify = !state.pending;
             state.pending = true;
-            true
-        }) {
+            notify
+        });
+        if !accepted {
             return Err(Closed);
         }
         self.jobs.send(job).map_err(|_| Closed)
@@ -251,13 +258,13 @@ impl Worker {
             if inbox.is_closed() || self.publisher.borrow().closed {
                 return;
             }
+            #[cfg(target_arch = "wasm32")]
+            let editing = matches!(first, Job::Update(_));
             if !self.apply(first) {
                 continue;
             }
-            // In the browser yield to queued input events once, then
-            // drain again and compile inline on the same thread.
             #[cfg(target_arch = "wasm32")]
-            gloo_timers::future::TimeoutFuture::new(0).await;
+            self.batch_input(&mut inbox, editing).await;
             while let Ok(job) = inbox.try_recv() {
                 if inbox.is_closed() || self.publisher.borrow().closed {
                     return;
@@ -267,6 +274,35 @@ impl Worker {
             if !inbox.is_closed() && self.current() {
                 self.render(&inbox);
             }
+        }
+    }
+
+    // Browser input arrives across separate tasks. Wait for a short gap
+    // between edits, with a fixed deadline so continuous typing still renders.
+    // Service FIFO reads (e.g. save) throughout, without extending the wait.
+    #[cfg(target_arch = "wasm32")]
+    async fn batch_input(&mut self, inbox: &mut mpsc::UnboundedReceiver<Job>, editing: bool) {
+        use gloo_timers::future::TimeoutFuture;
+
+        const QUIET_MS: u32 = 8;
+        const MAX_BATCH_MS: u32 = 100;
+        let mut deadline = TimeoutFuture::new(MAX_BATCH_MS);
+        let mut quiet = TimeoutFuture::new(if editing { QUIET_MS } else { 0 });
+        loop {
+            let job = tokio::select! {
+                biased;
+                _ = &mut deadline => return,
+                _ = &mut quiet => return,
+                job = inbox.recv() => job,
+            };
+            let Some(job) = job else { return };
+            if inbox.is_closed() || self.publisher.borrow().closed {
+                return;
+            }
+            if matches!(job, Job::Update(_)) {
+                quiet = TimeoutFuture::new(QUIET_MS);
+            }
+            self.apply(job);
         }
     }
 

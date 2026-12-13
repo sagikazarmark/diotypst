@@ -104,7 +104,45 @@ pub async fn burst() {
         assert!(d.state().snapshot.report.is_none());
         let result = settled(&mut view).await;
         assert_eq!(result.snapshot.revision, 17);
-        assert_eq!(result.current_generation().unwrap().number(), 1);
+        let before = result.current_generation().unwrap();
+        assert_eq!(before.number(), 1);
+
+        // Separate browser tasks, like keyboard input. A single zero-delay
+        // yield batches same-turn edits but compiles repeatedly here.
+        let keys = "quick brown fox jumps over it ";
+        for (i, key) in keys.char_indices() {
+            d.update(move |s| s.edit(MAIN, i..i, &key.to_string()).unwrap())
+                .unwrap();
+            assert!(d.state().is_stale());
+            if i == 0 {
+                // A save sees the edit without waiting for the preview.
+                let saved = d.read(|w| w.project().file_bytes(MAIN).unwrap()[0]).await;
+                assert_eq!(saved, Some(b'q'));
+                assert!(d.state().pending);
+            }
+            gloo_timers::future::TimeoutFuture::new(0).await;
+        }
+        let result = settled(&mut view).await;
+        let token = result.current_generation().unwrap();
+        let attempts = token.number() - before.number();
+        assert!(
+            (1..=3).contains(&attempts),
+            "{attempts} compilations for 30 keys"
+        );
+        assert_eq!(result.requested, 16 + keys.len() as u64);
+        let text = d
+            .query(token, |l| l.source(MAIN).unwrap().text().to_owned())
+            .await;
+        assert_eq!(text.unwrap(), format!("{keys}a{}", "x".repeat(16)));
+
+        // Keep editing faster than the quiet period for longer than the
+        // batch deadline. At least one preview must arrive before we stop.
+        for _ in 0..40 {
+            d.update(|s| s.edit(MAIN, 0..0, "x").unwrap()).unwrap();
+            gloo_timers::future::TimeoutFuture::new(4).await;
+        }
+        assert_ne!(d.state().snapshot.layout_generation, Some(token));
+        assert!(settled(&mut view).await.current_generation().is_some());
     }
 }
 
@@ -232,6 +270,38 @@ pub async fn replacement_and_shutdown() {
 #[test]
 fn ordered_edits_checked_queries_and_latest_only_delivery() {
     pollster::block_on(burst());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn pending_notifies_once_but_counts_every_submission() {
+    let mut s = session("First");
+    s.compile();
+    let d = Driver::new(s);
+    let mut view = d.subscribe();
+    assert!(
+        pollster::block_on(view.next())
+            .unwrap()
+            .current_generation()
+            .is_some()
+    );
+    let (release, wait) = std::sync::mpsc::channel();
+    d.update(move |_| {
+        wait.recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap()
+    })
+    .unwrap();
+    let pending = pollster::block_on(view.next()).unwrap();
+    assert!(pending.is_stale() && pending.current_generation().is_none());
+    d.update(|s| s.set_file(MAIN, "Second").unwrap()).unwrap();
+    assert_eq!(d.state().requested, 2);
+    let mut next = std::pin::pin!(view.next());
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(next.as_mut().poll(&mut cx).is_pending());
+    release.send(()).unwrap();
+    let ready = pollster::block_on(next).unwrap();
+    assert_eq!(ready.requested, 2);
+    assert!(ready.current_generation().is_some());
 }
 
 #[cfg(not(target_arch = "wasm32"))]
