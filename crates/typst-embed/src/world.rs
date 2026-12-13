@@ -314,11 +314,11 @@ impl ExplicitFileLoader {
     }
 
     fn has_package(&self, spec: &PackageSpec) -> bool {
-        if self.package_bundle(spec).is_some() {
-            return true;
-        }
+        let bundle = self.package_bundle(spec);
         #[cfg(feature = "lazy-packages")]
-        if let Some(lazy) = &self.lazy {
+        if bundle.is_none()
+            && let Some(lazy) = &self.lazy
+        {
             return lazy
                 .resolved
                 .lock()
@@ -326,7 +326,7 @@ impl ExplicitFileLoader {
                 .get(spec)
                 .is_some();
         }
-        false
+        bundle.is_some()
     }
 
     #[cfg(feature = "lazy-packages")]

@@ -17,6 +17,7 @@ fmt:
 
 # Run clippy.
 clippy:
+    cargo clippy -p typst-embed --no-default-features --locked -- --deny warnings
     cargo clippy --workspace --all-targets --all-features --locked -- --deny warnings
 
 # Run the native test suite.

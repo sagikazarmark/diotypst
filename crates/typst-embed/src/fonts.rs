@@ -151,14 +151,7 @@ impl FontSet {
             if self.system {
                 store.extend(typst_kit::fonts::system());
             }
-            let files: &[Arc<[u8]>] = match &self.source {
-                FontSetSource::Files(files) => files,
-                #[cfg(feature = "bundled-fonts")]
-                FontSetSource::Bundled => &[],
-                #[cfg(feature = "bundled-fonts")]
-                FontSetSource::BundledPlusFiles(files) => files,
-            };
-            extend_with_font_files(&mut store, files, None);
+            extend_with_font_files(&mut store, self.source.files(), None);
             if !self.fallbacks.is_empty() {
                 // Typst ranks fallback by similarity, not just insertion order.
                 let covered = store
@@ -242,6 +235,18 @@ enum FontSetSource {
     Files(Arc<[Arc<[u8]>]>),
     #[cfg(feature = "bundled-fonts")]
     BundledPlusFiles(Arc<[Arc<[u8]>]>),
+}
+
+impl FontSetSource {
+    fn files(&self) -> &[Arc<[u8]>] {
+        match self {
+            Self::Files(files) => files,
+            #[cfg(feature = "bundled-fonts")]
+            Self::Bundled => &[],
+            #[cfg(feature = "bundled-fonts")]
+            Self::BundledPlusFiles(files) => files,
+        }
+    }
 }
 
 fn extend_with_font_files(
