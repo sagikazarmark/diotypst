@@ -1,5 +1,5 @@
 [package]
-name = "typst-live"
+name = "typst-session"
 version = { workspace = true }
 description = "Incremental Typst previews and source navigation for native and wasm applications"
 edition = { workspace = true }

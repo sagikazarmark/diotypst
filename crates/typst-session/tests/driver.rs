@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
-use typst_live::typst_embed::{
+use typst_session::typst_embed::{
     FontSet, GatedPackages, PackageBundle, PackageBundleSet, PackagePolicy, PackageResolveError,
     PackageResolveFuture, PackageSource, PackageSpec, Project, RenderEnvironment,
 };
-use typst_live::{Driver, DriverState, Session, Updates};
+use typst_session::{Driver, DriverState, Session, Updates};
 
 const MAIN: &str = "main.typ";
 const IMPORT: &str = "#import \"@preview/outer:1.0.0\": value\n#value";
@@ -321,7 +321,7 @@ fn manual_packages_and_shutdown_cancel_pending_resolution() {
 fn superseded_success_is_never_delivered_even_if_the_next_compile_fails() {
     use std::sync::mpsc::{Sender, channel};
     use std::time::Duration;
-    use typst_live::typst_embed::SyncPackageSource;
+    use typst_session::typst_embed::SyncPackageSource;
 
     // A test-only synchronous world lookup is a deterministic checkpoint
     // inside Typst, before the result is available to the driver.

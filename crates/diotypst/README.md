@@ -43,7 +43,7 @@ assert!(pdf.bytes().starts_with(b"%PDF-"));
 - `dioxus` (default): the Dioxus-facing render API: Render Sessions, the `Typst`
   component, and `TypstProvider`. Turn it off with `default-features = false` for
   server-only or non-Dioxus builds.
-- `live`: enables `dioxus` and `typst-live/driver` for [live pages](#live-pages).
+- `live`: enables `dioxus` and `typst-session/driver` for [live pages](#live-pages).
   No downloader, bundled fonts, pack, PDF or raster exporter required.
 - `serde`: serializable projects, environments, and Package Policies.
 - `server`: the Axum-compatible Server Render Route and package proxy router.
@@ -469,7 +469,7 @@ or pass one `ReadSignal<LivePreview>` down to share encoded images too.
 # #[cfg(feature = "live")]
 # mod example {
 use diotypst::{LivePage, PageZoom, Project, RenderEnvironment, use_live_preview, use_live_session};
-use diotypst::typst_live::{Driver, Session};
+use diotypst::typst_session::{Driver, Session};
 use dioxus::prelude::*;
 
 #[component]
@@ -553,8 +553,8 @@ dx serve --fullstack \
 
 ## Related Crates
 
-- [`typst-live`](../typst-live/README.md): headless incremental previews and
-  navigation, re-exported as `diotypst::typst_live` with `live`.
+- [`typst-session`](../typst-session/README.md): headless incremental previews and
+  navigation, re-exported as `diotypst::typst_session` with `live`.
 - [`typst-embed`](https://crates.io/crates/typst-embed): the Dioxus-independent core that
   constructs Project Worlds from explicit Typst Projects, Package Bundles, Font Sets,
   and render dates, and renders them to artifacts. `diotypst` depends on it and

@@ -600,8 +600,8 @@ dependencies = [
  "typst",
  "typst-assets",
  "typst-embed",
- "typst-live",
  "typst-package-source",
+ "typst-session",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -3641,23 +3641,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "typst-live"
-version = "0.2.0"
-dependencies = [
- "comemo",
- "gloo-timers",
- "pollster",
- "thiserror",
- "tokio",
- "typst",
- "typst-assets",
- "typst-embed",
- "typst-ide",
- "wasm-bindgen-futures",
- "web-time",
-]
-
-[[package]]
 name = "typst-macros"
 version = "0.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3786,6 +3769,23 @@ dependencies = [
  "typst-macros",
  "typst-timing",
  "typst-utils",
+]
+
+[[package]]
+name = "typst-session"
+version = "0.2.0"
+dependencies = [
+ "comemo",
+ "gloo-timers",
+ "pollster",
+ "thiserror",
+ "tokio",
+ "typst",
+ "typst-assets",
+ "typst-embed",
+ "typst-ide",
+ "wasm-bindgen-futures",
+ "web-time",
 ]
 
 [[package]]

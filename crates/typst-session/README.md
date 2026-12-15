@@ -1,4 +1,4 @@
-# typst-live
+# typst-session
 
 Incremental Typst previews and source navigation, on native and wasm.
 Own one `Session` per project or give it to the optional `Driver`.
@@ -9,8 +9,8 @@ explicit fonts, inputs, date and package bundles.
 ## One owner, two views
 
 ```rust
-use typst_live::{Session, PagePoint};
-use typst_live::typst_embed::{FontSet, Project, RenderEnvironment};
+use typst_session::{Session, PagePoint};
+use typst_session::typst_embed::{FontSet, Project, RenderEnvironment};
 
 // Use your application's font bytes. This example uses typst-assets with `fonts`.
 let env = RenderEnvironment::builder()
@@ -72,7 +72,7 @@ incremental source; reparsing the same text can assign different spans.
 
 ## Scheduled previews (`driver` feature)
 
-Enable `features = ["driver"]` on `typst-live` (workspace 0.2.0, Rust 1.92+,
+Enable `features = ["driver"]` on `typst-session` (workspace 0.2.0, Rust 1.92+,
 Typst 0.15.1). No async runtime is required. Native builds use one session
 thread. On `wasm32-unknown-unknown` the driver batches edits across browser input
 events. It schedules compilation after 8 ms without an edit or 100 ms from the
@@ -82,8 +82,8 @@ Browser timers can run late; compilation runs inline on the main thread.
 ```rust
 # #[cfg(all(feature = "driver", not(target_arch = "wasm32")))]
 # pollster::block_on(async {
-use typst_live::{Driver, Session};
-# use typst_live::typst_embed::{FontSet, Project, RenderEnvironment};
+use typst_session::{Driver, Session};
+# use typst_session::typst_embed::{FontSet, Project, RenderEnvironment};
 # let environment = RenderEnvironment::builder()
 #     .font_set(FontSet::from_font_files(typst_assets::fonts())).build().unwrap();
 # let project = Project::from_source("Draft");

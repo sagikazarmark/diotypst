@@ -64,7 +64,7 @@ pub use server::{
 pub use session::{RenderSession, use_render_session};
 pub use session::{RenderSessionOptions, TypstInput, TypstView};
 #[cfg(feature = "live")]
-pub use typst_live;
+pub use typst_session;
 
 // The stack below this crate is re-exported item by item so the common path needs one
 // import. These two also expose the crates themselves, so anything not re-exported at

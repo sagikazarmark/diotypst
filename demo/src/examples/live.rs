@@ -1,4 +1,4 @@
-use diotypst::typst_live::{Driver, Jump, Session};
+use diotypst::typst_session::{Driver, Jump, Session};
 use diotypst::{
     DownloadFile, LivePage, PageClick, PageZoom, Project, trigger_browser_download,
     use_live_preview, use_live_session, use_typst_defaults,

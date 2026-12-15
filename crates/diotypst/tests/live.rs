@@ -1,6 +1,6 @@
 #![cfg(feature = "live")]
 
-use diotypst::typst_live::{Driver, Session};
+use diotypst::typst_session::{Driver, Session};
 use diotypst::{
     FontSet, LivePage, LivePreview, PageZoom, Project, RenderEnvironment, use_live_preview,
     use_live_session,

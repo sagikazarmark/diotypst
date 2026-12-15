@@ -12,8 +12,8 @@ homepage = "https://github.com/sagikazarmark/diotypst"
 
 [workspace.dependencies]
 typst-embed = { path = "crates/typst-embed", version = "0.2.0", default-features = false }
-typst-live = { path = "crates/typst-live", version = "0.2.0", default-features = false }
 typst-package-source = { path = "crates/typst-package-source", version = "0.2.0" }
+typst-session = { path = "crates/typst-session", version = "0.2.0", default-features = false }
 
 pollster = "1.0"
 serde = { version = "1", features = ["derive", "rc"] }

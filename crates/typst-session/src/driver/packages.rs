@@ -174,7 +174,7 @@ impl Packages {
             wasm_bindgen_futures::spawn_local(task);
             #[cfg(not(target_arch = "wasm32"))]
             if let Err(error) = std::thread::Builder::new()
-                .name("typst-live-fetch".into())
+                .name("typst-session-fetch".into())
                 .spawn(move || pollster::block_on(task))
                 && let Some(jobs) = self.jobs.upgrade()
             {

@@ -66,7 +66,7 @@ pub fn Home() -> Element {
                 "Repository & docs",
                 "https://github.com/sagikazarmark/diotypst",
             )),
-            "The workspace includes typst-embed for Project Worlds, typst-package-source for packages, typst-live for incremental previews and diotypst for Dioxus integration. Design terminology lives in CONTEXT.md."
+            "The workspace includes typst-embed for Project Worlds, typst-package-source for packages, typst-session for incremental previews and diotypst for Dioxus integration. Design terminology lives in CONTEXT.md."
         }
     }
 }

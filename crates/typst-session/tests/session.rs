@@ -4,7 +4,7 @@ use typst_embed::{
     DiagnosticSeverity, FontSet, PackageBundle, PackageBundleSet, Project, RenderDate,
     RenderEnvironment, export_svg,
 };
-use typst_live::{Jump, Layout, PagePoint, Session, SvgOptions};
+use typst_session::{Jump, Layout, PagePoint, Session, SvgOptions};
 
 const MAIN: &str = "main.typ";
 const DOC: &str = "#set page(width: 10cm, height: 6cm, margin: 1cm)\n= Title\n\nHello *world*, this is a test.\n\n#pagebreak()\nSecond page text.\n";

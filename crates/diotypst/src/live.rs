@@ -2,7 +2,7 @@ use crate::component::base64_encode;
 use dioxus::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
-use typst_live::{Driver, DriverState, Generation, PagePoint, Session};
+use typst_session::{Driver, DriverState, Generation, PagePoint, Session};
 
 /// Initialize one project owner on mount. Compile synchronously for first
 /// paint (including SSR) unless `init` already compiled this revision.

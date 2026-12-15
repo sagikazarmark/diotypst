@@ -139,9 +139,9 @@ impl Driver {
         };
         #[cfg(not(target_arch = "wasm32"))]
         std::thread::Builder::new()
-            .name("typst-live".into())
+            .name("typst-session".into())
             .spawn(move || pollster::block_on(worker.run(inbox)))
-            .expect("spawn typst-live worker");
+            .expect("spawn typst-session worker");
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(worker.run(inbox));
         driver
