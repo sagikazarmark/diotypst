@@ -5601,9 +5601,9 @@ dependencies = [
 
 [[package]]
 name = "typst-pack"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aeec7262373269a36fc0aca33247db02fbe96773ae9ff2895f768291da74ddc5"
+checksum = "38d7085af8c1ffe5c52a8b92b203ccfcca5f2f4485d4233364989244e5d13085"
 dependencies = [
  "ecow",
  "serde",

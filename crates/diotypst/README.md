@@ -387,8 +387,8 @@ assert!(html.as_str().contains("Vendored in the pack."));
 
 To save edits, keep the imported pack and call `pack.with_project(project)?.to_bytes()?`.
 This preserves metadata and exact requirements even when external resources are unavailable.
-See [editing a pack](../typst-embed/README.md#editing-a-pack) for metadata edits, dependency
-replacement and the local `typst-pack` override required on this branch.
+See [editing a pack](../typst-embed/README.md#editing-a-pack) for metadata edits and
+dependency replacement.
 
 ## Dioxus And Server Flows
 

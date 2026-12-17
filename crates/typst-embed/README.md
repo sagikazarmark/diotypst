@@ -302,14 +302,6 @@ render time checks the exact digest and does not change the pack.
   desired resources and compilation inputs. Convert the resulting validated `Pack`
   with `ProjectPack::try_from(pack)?` without a serialization step.
 
-**Local development:** the `pack` feature on this branch requires the unreleased
-`typst-pack` rebuild API (`07a4c83`); crates.io 0.8.0 lacks it. In an isolated
-consumer workspace, use an untracked `.cargo/config.toml` with `[patch.crates-io]` and
-`typst-pack = { path = "/absolute/path/to/typst-pack/crates/typst-pack" }`.
-Run Cargo from that workspace root so subprocesses also see the override.
-For this workspace, verify the path with `cargo tree -p typst-embed --features pack
--i typst-pack` before running locked builds. Keep the local lockfile change out of commits.
-
 ## Overlays
 
 Overlays shadow exact resources before delegating unresolved requests to the base world. Project files match by project path, package bundles match by exact package spec, and overlay render dates only affect calls through that overlay.

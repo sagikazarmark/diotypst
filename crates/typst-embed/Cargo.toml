@@ -54,7 +54,7 @@ typst-html = { workspace = true, optional = true }
 typst-ide = { workspace = true, optional = true }
 typst-kit = { workspace = true }
 typst-layout = { workspace = true }
-typst-pack = { version = "0.8.0", default-features = false, optional = true }
+typst-pack = { version = "0.9.0", default-features = false, optional = true }
 typst-pdf = { workspace = true, optional = true }
 typst-render = { workspace = true, optional = true }
 typst-svg = { workspace = true, optional = true }
