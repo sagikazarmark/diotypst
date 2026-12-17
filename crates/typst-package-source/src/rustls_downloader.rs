@@ -205,12 +205,14 @@ impl RustlsDownloader {
         }
 
         let roots = self.trust_roots()?;
-        let config =
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .expect("ring supports the default protocol versions")
-                .with_root_certificates(roots)
-                .with_no_client_auth();
+        // rustls can't infer a default if another dependency also enables aws-lc-rs.
+        #[allow(deprecated, reason = "reuse the ring provider required by ureq 2")]
+        let provider = rustls::crypto::ring::default_provider();
+        let config = ClientConfig::builder_with_provider(Arc::new(provider))
+            .with_safe_default_protocol_versions()
+            .expect("ring supports the default protocol versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
 
         Ok(self.tls.get_or_init(|| Arc::new(config)))
     }
