@@ -19,6 +19,12 @@ host filesystem or fetches packages implicitly.
 
 - **Explicit Project Worlds**: a complete Typst `World` built from an explicit Typst
   Project and Render Environment; no implicit filesystem or network access mid-render.
+- **Live previews**: [`typst-session`](crates/typst-session/README.md) keeps one incremental
+  world, reuses SVG pages and resolves clicks against the exact compiled sources,
+  independently of Dioxus. Its optional `driver` coalesces edits and can resolve
+  missing packages through a caller-supplied source. Enable `diotypst/live` for
+  [shared Dioxus viewers](crates/diotypst/README.md#live-pages) with zoom,
+  overlays and generation-checked clicks.
 - **Three Render Artifacts**: PDF, Page Images, and semantic HTML, each backend an
   opt-in feature, with structured diagnostics and stale-artifact handling.
 - **Explicit Package Sources**: in-memory bundles, embedded archives, package
@@ -60,6 +66,8 @@ Releases are cut from `main` by dispatching the `Release` workflow, with an exac
 or a patch, minor, or major bump: it bumps the shared workspace version with
 [`cargo-release`](https://github.com/crate-ci/cargo-release), pushes the release commit,
 publishes the crates to crates.io, and creates the `v{version}` tag with its GitHub release.
+The workspace checks and shared version cover `typst-package-source`, `typst-embed`,
+`typst-session` and `diotypst`, in dependency order.
 
 ## License
 

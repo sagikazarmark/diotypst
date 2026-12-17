@@ -75,6 +75,7 @@ fn project_pack_round_trips_through_typk_bytes() {
 
     let read = ProjectPack::from_bytes(&bytes).expect("pack should parse back");
 
+    assert_eq!(pack, read);
     assert_eq!(read.project().root_path().get_without_slash(), "main.typ");
     assert_eq!(
         read.project().file_bytes("chapters/intro.typ"),
@@ -218,7 +219,7 @@ fn project_pack_rejects_garbage_bytes() {
 }
 
 #[test]
-fn project_pack_fulfills_external_fonts_from_a_base_environment() {
+fn edited_pack_fulfills_mixed_fonts_in_original_order_from_a_base_environment() {
     let external_font = typst_assets::fonts()
         .next()
         .expect("bundled fonts should not be empty")
@@ -231,11 +232,23 @@ fn project_pack_fulfills_external_fonts_from_a_base_environment() {
         .nth(2)
         .expect("bundled fonts should contain a third font")
         .to_vec();
-    let pack = ProjectPack::builder(Project::from_source("Hello"))
+    let built = ProjectPack::builder(Project::from_source("Hello"))
         .external_font_file(external_font.clone())
         .font_file(embedded_font.clone())
+        .font_file(external_font.clone())
         .build()
         .expect("pack with an external font should build");
+    let imported = ProjectPack::from_bytes(built.to_bytes().unwrap()).unwrap();
+    let edited = imported
+        .with_project(Project::from_source("World"))
+        .unwrap();
+    let pack = ProjectPack::from_bytes(edited.to_bytes().unwrap()).unwrap();
+    assert_ne!(pack.as_pack().identity(), built.as_pack().identity());
+    assert_eq!(
+        pack.as_pack().font_requirements(),
+        built.as_pack().font_requirements()
+    );
+    assert_eq!(pack.font_files(), std::slice::from_ref(&embedded_font));
 
     assert_eq!(pack.external_font_requirements().len(), 1);
     let requirement = &pack.external_font_requirements()[0];
@@ -319,6 +332,13 @@ fn project_pack_builder_rejects_unrecognized_fonts_and_duplicate_packages() {
             spec: "@demo/badge:0.1.0".parse().expect("spec should parse"),
         })
     );
+    assert!(matches!(
+        ProjectPack::builder(Project::from_source("Hello"))
+            .package_bundle(cetz_bundle(b""))
+            .external_package_bundle(cetz_bundle(b"other"))
+            .build(),
+        Err(ProjectPackError::DuplicatePackage { .. })
+    ));
 }
 
 #[test]
@@ -400,10 +420,134 @@ fn a_golden_version_2_archive_still_reads() {
     assert_eq!(metadata.name(), Some("Golden fixture"));
     assert_eq!(metadata.authors(), ["diotypst"]);
 
+    assert_eq!(pack.to_bytes().unwrap(), GOLDEN_PACK);
+    let unchanged = pack
+        .clone()
+        .with_project(pack.project().clone())
+        .unwrap()
+        .with_metadata(pack.metadata().cloned());
+    assert_eq!(unchanged.to_bytes().unwrap(), GOLDEN_PACK);
+}
+
+#[test]
+fn editing_the_golden_project_retains_unresolved_requirements() {
+    let original = ProjectPack::from_bytes(GOLDEN_PACK).unwrap();
+    let mut project = original.project().clone();
+    project
+        .set_file(
+            "book.typ",
+            original.project().file_bytes("main.typ").unwrap(),
+        )
+        .unwrap();
+    project.set_main("book.typ").unwrap();
+    project.remove_file("main.typ").unwrap();
+    project.set_file("chapters/intro.typ", "= Revised").unwrap();
+
+    // Neither external resource is available at save time.
+    let edited = original.clone().with_project(project).unwrap();
+    let raw = decode_pack(&edited.to_bytes().unwrap());
+    let before = original.as_pack();
+    assert_eq!(raw.identity(), edited.as_pack().identity());
     assert_eq!(
-        pack.to_bytes().expect("a read pack should serialize"),
-        GOLDEN_PACK
+        raw.identity().to_string(),
+        "sha256:f682d4c18e956f22e977c4321249c8dc2c5f3e57820803fac2ebcdb949e4b74c"
     );
+    assert_eq!(raw.entrypoint(), "book.typ");
+    assert_eq!(raw.file("main.typ"), None);
+    assert_eq!(raw.file("book.typ"), before.file("main.typ"));
+    assert_eq!(
+        raw.file("chapters/intro.typ"),
+        Some(b"= Revised".as_slice())
+    );
+    assert_eq!(raw.file("assets/logo.png"), before.file("assets/logo.png"));
+    assert_eq!(raw.metadata(), before.metadata());
+    assert_eq!(raw.package_requirements(), before.package_requirements());
+    assert!(raw.packages().eq(before.packages()));
+    assert_eq!(raw.font_requirements(), before.font_requirements());
+
+    let reopened = ProjectPack::try_from(raw).unwrap();
+    assert_eq!(reopened, edited);
+    assert!(matches!(
+        reopened.render_environment(),
+        Err(ProjectPackError::MissingExternalPackage { .. })
+    ));
+    assert!(matches!(
+        reopened.render_environment_with_external_packages([cetz_bundle(b"wrong")]),
+        Err(ProjectPackError::MismatchedExternalPackage { .. })
+    ));
+    // A different face of the same family cannot fulfill the required digest.
+    let wrong = typst_assets::fonts().nth(1).unwrap();
+    assert!(matches!(
+        reopened
+            .environment_builder()
+            .package_bundle(cetz_bundle(b""))
+            .font_file(wrong)
+            .build(),
+        Err(ProjectPackError::MissingExternalFont { .. })
+    ));
+    reopened
+        .environment_builder()
+        .package_bundle(cetz_bundle(b""))
+        .font_file(typst_assets::fonts().next().unwrap())
+        .build()
+        .unwrap();
+}
+
+#[test]
+fn metadata_only_edits_invalidate_original_bytes_but_not_identity() {
+    let original = ProjectPack::from_bytes(GOLDEN_PACK).unwrap();
+    let metadata = original
+        .metadata()
+        .unwrap()
+        .clone()
+        .with_name("Second edition");
+    let renamed = original.clone().with_metadata(Some(metadata));
+    let raw = decode_pack(&renamed.to_bytes().unwrap());
+    let actual = raw.metadata().unwrap();
+    assert_eq!(actual.name.as_deref(), Some("Second edition"));
+    assert_eq!(actual.authors, ["diotypst"]);
+    assert_eq!(
+        actual.description.as_deref(),
+        original.metadata().unwrap().description()
+    );
+    assert_eq!(raw.identity(), original.as_pack().identity());
+    assert_ne!(renamed, original);
+    let cleared = original.with_metadata(None);
+    assert_eq!(decode_pack(&cleared.to_bytes().unwrap()).metadata(), None);
+}
+
+#[test]
+fn project_replacement_applies_pack_path_validation() {
+    let mut project = Project::from_source("Hello");
+    project.set_file("bad.typk", "nested").unwrap();
+    assert!(matches!(sample_pack().with_project(project),
+        Err(ProjectPackError::Archive { message }) if message.contains("bad.typk")));
+}
+
+#[test]
+fn replacing_dependencies_records_only_the_explicit_new_set() {
+    let original = ProjectPack::from_bytes(GOLDEN_PACK).unwrap();
+    let changed = cetz_bundle(b"changed");
+    let replaced = original
+        .replace_dependencies()
+        .external_package_bundle(changed.clone())
+        .build()
+        .unwrap();
+    let read = ProjectPack::from_bytes(replaced.to_bytes().unwrap()).unwrap();
+    assert_eq!(read.project(), original.project());
+    assert_eq!(read.metadata(), original.metadata());
+    assert!(read.package_bundles().is_empty());
+    assert!(read.external_font_requirements().is_empty());
+    assert_ne!(
+        read.external_package_requirements(),
+        original.external_package_requirements()
+    );
+    read.render_environment_with_external_packages([changed])
+        .unwrap();
+    let removed = original.replace_dependencies().build().unwrap();
+    assert!(removed.as_pack().package_requirements().is_empty());
+    assert!(removed.as_pack().font_requirements().is_empty());
+    removed.render_environment().unwrap();
 }
 
 #[test]

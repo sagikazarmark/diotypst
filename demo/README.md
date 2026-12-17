@@ -38,7 +38,9 @@ download page needs the `server` flavor; everything else works in both deploymen
 
 **Basics**: a minimal explicit render, the Typst editor with an opt-in debounced
 live-preview Render Policy (including stale artifacts on errors), and System Inputs through
-`sys.inputs`.
+`sys.inputs`. The second example on `/editor` attaches two independently zoomable
+viewers to a single live session. Click text for a source offset, toggle the second
+viewer, or save the current layout as SVG (a ZIP for multiple pages).
 
 **Typst Projects**: a multi-file project built from explicit Project Files, browser
 file/directory import with Root Entrypoint selection and font partitioning into the render

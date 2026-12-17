@@ -34,12 +34,18 @@ impl PackageBundle {
 
     /// Return bytes for a package file by package-internal path.
     pub fn file_bytes(&self, path: impl AsRef<str>) -> Option<&[u8]> {
+        self.file(path).map(|file| file.bytes.as_ref())
+    }
+
+    /// Share a package file with a loader without copying its contents.
+    pub fn shared_file_bytes(&self, path: impl AsRef<str>) -> Option<Arc<[u8]>> {
+        self.file(path).map(|file| Arc::clone(&file.bytes))
+    }
+
+    fn file(&self, path: impl AsRef<str>) -> Option<&PackageFile> {
         let path = VirtualPath::new(path.as_ref()).ok()?;
 
-        self.files
-            .iter()
-            .find(|file| file.path == path)
-            .map(|file| file.bytes.as_ref())
+        self.files.iter().find(|file| file.path == path)
     }
 }
 

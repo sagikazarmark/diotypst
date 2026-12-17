@@ -14,6 +14,7 @@ pub mod editor;
 pub mod embedded;
 pub mod import;
 pub mod json_inputs;
+pub mod live;
 pub mod minimal;
 pub mod multi_file;
 pub mod pack;

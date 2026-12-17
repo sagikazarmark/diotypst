@@ -17,7 +17,9 @@ use crate::{
     FontSet, PackageBundle, PackageBundleSet, PackageSpec, Project, RenderEnvironment,
     RenderEnvironmentError,
 };
-use requirements::{font_container_digest, verify_external_package_requirements};
+use requirements::verify_external_package_requirements;
+use std::sync::Arc;
+use typst_pack::{Pack, ProjectSnapshot, archive};
 
 /// The conventional file extension for Project Pack archives.
 pub const PROJECT_PACK_EXTENSION: &str = typst_pack::FILE_EXTENSION;
@@ -33,57 +35,35 @@ pub const PROJECT_PACK_EXTENSION: &str = typst_pack::FILE_EXTENSION;
 /// type converts packs to and from this crate's domain types.
 #[derive(Clone, Debug)]
 pub struct ProjectPack {
+    // Keep the validated pack for encoding. The render-facing views alone lack
+    // e.g. the full face descriptors of an unresolved external font.
+    pack: Pack,
     project: Project,
     package_bundles: PackageBundleSet,
     external_packages: Vec<PackageSpec>,
     external_package_requirements: Vec<ExternalPackageRequirement>,
-    external_package_bundles: Vec<PackageBundle>,
-    fonts: Vec<ProjectPackFont>,
     external_font_requirements: Vec<ExternalFontRequirement>,
-    font_files: Vec<Vec<u8>>,
-    builder_fonts: Vec<ProjectPackBuilderFont>,
+    font_files: Arc<[Vec<u8>]>,
     metadata: Option<ProjectPackMetadata>,
-    source_bytes: Option<Vec<u8>>,
+    source_bytes: Option<Arc<[u8]>>,
 }
 
 impl PartialEq for ProjectPack {
     fn eq(&self, other: &Self) -> bool {
-        self.project == other.project
-            && self.package_bundles == other.package_bundles
-            && self.external_packages == other.external_packages
-            && self.external_package_requirements == other.external_package_requirements
-            && self.fonts == other.fonts
+        // Pack identity excludes descriptive metadata and font face listings.
+        self.pack.identity() == other.pack.identity()
             && self.external_font_requirements == other.external_font_requirements
-            && self.font_files == other.font_files
             && self.metadata == other.metadata
     }
 }
 
 impl Eq for ProjectPack {}
 
-impl ProjectPack {
-    /// Start building a Project Pack from an already-validated Typst Project.
-    pub fn builder(project: Project) -> ProjectPackBuilder {
-        ProjectPackBuilder::new(project)
-    }
+impl TryFrom<Pack> for ProjectPack {
+    type Error = ProjectPackError;
 
-    /// Parse a `.typk` archive into a Project Pack.
-    ///
-    /// Reading is bounded by typst-pack's default decode limits: at most
-    /// 512 MiB of archive, 100,000 members, 256 MiB per expanded member, and
-    /// 2 GiB of total expanded content. A pack that exceeds any of them is
-    /// rejected as [`ProjectPackError::Archive`] rather than expanded. Every
-    /// member is verified against the SHA-256 digest its manifest declares.
-    ///
-    /// Those ceilings are generous for an untrusted upload, and expanded
-    /// content is what a decompression bomb inflates. Callers accepting packs
-    /// from elsewhere should bound the input themselves; a byte-length check on
-    /// the archive alone does not bound expansion.
-    pub fn from_bytes(bytes: impl AsRef<[u8]>) -> Result<Self, ProjectPackError> {
-        let bytes = bytes.as_ref();
-        let pack = typst_pack::archive::decode(bytes, typst_pack::archive::DecodeLimits::default())
-            .map_err(|error| archive_error(&error))?;
-
+    /// Adapt an already validated pack without serializing it.
+    fn try_from(pack: Pack) -> Result<Self, Self::Error> {
         let mut project = Project::builder(pack.entrypoint());
         for (path, data) in pack.files() {
             project = project.file(path, data);
@@ -123,15 +103,9 @@ impl ProjectPack {
             .map(|requirement| requirement.spec().clone())
             .collect();
 
-        let mut fonts = Vec::new();
         let mut font_files = Vec::new();
         let mut external_font_requirements = Vec::new();
         for requirement in pack.font_requirements() {
-            let digest = *requirement.digest.as_bytes();
-            fonts.push(ProjectPackFont {
-                digest,
-                embedded: requirement.embedded,
-            });
             if requirement.embedded {
                 let data = pack.font_data(&requirement.digest).ok_or_else(|| {
                     ProjectPackError::Archive {
@@ -143,94 +117,113 @@ impl ProjectPack {
                 })?;
                 font_files.push(data.to_vec());
             } else {
-                let mut families = Vec::<String>::new();
-                for face in &requirement.faces {
-                    if !families.contains(&face.family) {
-                        families.push(face.family.clone());
-                    }
-                }
-                external_font_requirements.push(ExternalFontRequirement::new(
-                    digest,
-                    families,
-                    requirement.faces.iter().map(|face| face.index).collect(),
-                ));
+                external_font_requirements.push(ExternalFontRequirement::from_pack(requirement));
             }
         }
 
-        let metadata = pack.metadata().map(|metadata| {
-            let mut converted = ProjectPackMetadata::new();
-            if let Some(name) = &metadata.name {
-                converted = converted.with_name(name);
-            }
-            if let Some(description) = &metadata.description {
-                converted = converted.with_description(description);
-            }
-            for author in &metadata.authors {
-                converted = converted.with_author(author);
-            }
-            converted
-        });
-
         Ok(Self {
+            metadata: pack.metadata().cloned().map(ProjectPackMetadata),
+            pack,
             project,
             package_bundles,
             external_packages,
             external_package_requirements,
-            external_package_bundles: Vec::new(),
-            fonts,
             external_font_requirements,
-            font_files,
-            builder_fonts: Vec::new(),
-            metadata,
-            source_bytes: Some(bytes.to_vec()),
+            font_files: font_files.into(),
+            source_bytes: None,
         })
+    }
+}
+
+impl ProjectPack {
+    /// Start building a Project Pack from an already-validated Typst Project.
+    pub fn builder(project: Project) -> ProjectPackBuilder {
+        ProjectPackBuilder::new(project)
+    }
+
+    /// Parse a `.typk` archive into a Project Pack.
+    ///
+    /// Reading is bounded by typst-pack's default decode limits: at most
+    /// 512 MiB of archive, 100,000 members, 256 MiB per expanded member, and
+    /// 2 GiB of total expanded content. A pack that exceeds any of them is
+    /// rejected as [`ProjectPackError::Archive`] rather than expanded. Every
+    /// member is verified against the SHA-256 digest its manifest declares.
+    ///
+    /// Those ceilings are generous for an untrusted upload, and expanded
+    /// content is what a decompression bomb inflates. Callers accepting packs
+    /// from elsewhere should bound the input themselves; a byte-length check on
+    /// the archive alone does not bound expansion.
+    pub fn from_bytes(bytes: impl AsRef<[u8]>) -> Result<Self, ProjectPackError> {
+        let bytes = bytes.as_ref();
+        let pack = archive::decode(bytes, archive::DecodeLimits::default())
+            .map_err(|error| archive_error(&error))?;
+        let mut imported = Self::try_from(pack)?;
+        imported.source_bytes = Some(bytes.into());
+        Ok(imported)
     }
 
     /// Serialize this Project Pack into `.typk` archive bytes.
     ///
     /// A pack read with [`ProjectPack::from_bytes`] serializes to exactly the
-    /// bytes it was read from.
+    /// bytes it was read from until its project, metadata or dependencies change.
     pub fn to_bytes(&self) -> Result<Vec<u8>, ProjectPackError> {
         if let Some(bytes) = &self.source_bytes {
-            return Ok(bytes.clone());
+            return Ok(bytes.to_vec());
         }
+        Ok(archive::encode(&self.pack))
+    }
 
-        let mut pack = typst_pack::Pack::builder(self.project.root_path().get_without_slash());
-        for file in self.project.files() {
-            pack = pack.file(file.path().get_without_slash(), file.bytes());
+    /// Borrow the validated pack, including its semantic identity and full requirements.
+    pub fn as_pack(&self) -> &Pack {
+        &self.pack
+    }
+
+    /// Replace all project files and the entrypoint, preserving metadata,
+    /// embedded resources and exact external requirements, even if unresolved.
+    ///
+    /// This does not discover dependencies. Retained requirements can be stale
+    /// or incomplete after an edit.
+    pub fn with_project(mut self, project: Project) -> Result<Self, ProjectPackError> {
+        let snapshot = ProjectSnapshot::new(
+            project.root_path().get_without_slash(),
+            project
+                .files()
+                .iter()
+                .map(|file| (file.path().get_without_slash(), file.bytes())),
+        )
+        .map_err(|error| archive_error(&error))?;
+        if self.pack.project() != &snapshot {
+            self.pack = self.pack.with_project(snapshot);
+            self.project = project;
+            self.source_bytes = None;
         }
+        Ok(self)
+    }
 
-        for bundle in self.package_bundles.bundles() {
-            for (path, data) in bundle.files() {
-                pack = pack.package_file(bundle.spec().clone(), path, data);
-            }
+    /// Replace the metadata, or clear it with `None`. This can change the
+    /// serialized bytes even though metadata is excluded from pack identity.
+    #[must_use]
+    pub fn with_metadata(mut self, metadata: Option<ProjectPackMetadata>) -> Self {
+        if self.metadata != metadata {
+            self.pack = self
+                .pack
+                .with_metadata(metadata.as_ref().map(|m| m.0.clone()));
+            self.metadata = metadata;
+            self.source_bytes = None;
         }
+        self
+    }
 
-        for bundle in &self.external_package_bundles {
-            for (path, data) in bundle.files() {
-                pack = pack.external_package_file(bundle.spec().clone(), path, data);
-            }
-        }
-
-        for font in &self.builder_fonts {
-            pack = if font.embedded {
-                pack.font(font.data.clone())
-            } else {
-                pack.external_font(font.data.clone())
-            };
-        }
-
+    /// Start a fresh dependency list for this project and metadata. Supply
+    /// complete resources for every dependency to keep, including external
+    /// ones. Omitted dependencies are removed; building immediately removes all.
+    /// For discovery by compilation, use [`typst_pack::create()`] separately.
+    pub fn replace_dependencies(&self) -> ProjectPackBuilder {
+        let mut builder = Self::builder(self.project.clone());
         if let Some(metadata) = &self.metadata {
-            pack = pack.metadata(typst_pack::Metadata {
-                name: metadata.name().map(ToOwned::to_owned),
-                description: metadata.description().map(ToOwned::to_owned),
-                authors: metadata.authors().to_vec(),
-            });
+            builder = builder.metadata(metadata.clone());
         }
-
-        let pack = pack.build().map_err(|error| archive_error(&error))?;
-
-        Ok(typst_pack::archive::encode(&pack))
+        builder
     }
 
     /// Return the packed Typst Project.
@@ -243,7 +236,7 @@ impl ProjectPack {
         self.package_bundles.bundles()
     }
 
-    /// Return the observed package dependencies that are not vendored and
+    /// Return the declared package dependencies that are not vendored and
     /// must still be resolved through a Package Source.
     pub fn external_packages(&self) -> &[PackageSpec] {
         &self.external_packages
@@ -326,17 +319,6 @@ impl ProjectPack {
     ) -> Result<RenderEnvironment, ProjectPackError> {
         self.environment_builder().package_bundles(bundles).build()
     }
-
-    fn font_containers<'a>(
-        &'a self,
-        external: impl IntoIterator<Item = &'a Vec<u8>>,
-    ) -> std::collections::HashMap<[u8; 32], Vec<u8>> {
-        self.font_files
-            .iter()
-            .chain(external)
-            .map(|data| (font_container_digest(data), data.clone()))
-            .collect()
-    }
 }
 
 /// Report a typst-pack error with its whole `source()` chain, since typst-pack
@@ -350,17 +332,4 @@ fn archive_error(error: &dyn std::error::Error) -> ProjectPackError {
         source = cause.source();
     }
     ProjectPackError::Archive { message }
-}
-
-/// One font container of a pack, in the pack's font order.
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct ProjectPackFont {
-    digest: [u8; 32],
-    embedded: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct ProjectPackBuilderFont {
-    data: Vec<u8>,
-    embedded: bool,
 }

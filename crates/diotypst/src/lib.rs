@@ -3,10 +3,12 @@
 
 mod component;
 mod download;
+mod fonts;
 #[cfg(feature = "dioxus")]
 mod import;
+#[cfg(feature = "live")]
+mod live;
 mod package_proxy;
-mod packages;
 mod preparation;
 mod provider;
 mod render_state;
@@ -20,10 +22,17 @@ pub use download::{BrowserDownloadError, trigger_browser_download};
 pub use download::{
     DownloadError, DownloadFile, DownloadFormat, RenderDownloadError, render_download,
 };
+#[cfg(target_arch = "wasm32")]
+pub use fonts::load_browser_fonts;
+pub use fonts::standard_font_names;
 #[cfg(feature = "dioxus")]
 pub use import::{
     FileImportError, FileImportOptions, ImportedFileKind, ImportedProjectFile,
     import_project_files, is_font_file, partition_imported_fonts, project_path_from_import,
+};
+#[cfg(feature = "live")]
+pub use live::{
+    LivePage, LivePreview, PageClick, PageZoom, PreviewPage, use_live_preview, use_live_session,
 };
 #[cfg(all(feature = "server", feature = "download"))]
 pub use package_proxy::DownloaderArchiveFetcher;
@@ -36,9 +45,6 @@ pub use package_proxy::{
     PackageArchiveFetchError, PackageArchiveFetcher, PackageProxyConfig,
     server_package_proxy_router,
 };
-#[cfg(all(target_arch = "wasm32", feature = "archive"))]
-pub use packages::FetchPackageSource;
-pub use packages::SERVER_PACKAGE_PROXY_BASE;
 pub use preparation::{
     PackagePreparationEntry, PackagePreparationStatus, WorldPreparationPhase, WorldPreparationState,
 };
@@ -57,6 +63,8 @@ pub use server::{
 #[cfg(feature = "dioxus")]
 pub use session::{RenderSession, use_render_session};
 pub use session::{RenderSessionOptions, TypstInput, TypstView};
+#[cfg(feature = "live")]
+pub use typst_session;
 
 // The stack below this crate is re-exported item by item so the common path needs one
 // import. These two also expose the crates themselves, so anything not re-exported at
@@ -64,9 +72,10 @@ pub use session::{RenderSessionOptions, TypstInput, TypstView};
 // and without waiting for a release that adds the missing re-export.
 pub use typst_embed;
 pub use typst_package_source;
+#[cfg(all(target_arch = "wasm32", feature = "archive"))]
+pub use typst_package_source::FetchPackageSource;
+pub use typst_package_source::SERVER_PACKAGE_PROXY_BASE;
 
-#[cfg(feature = "archive")]
-pub use typst_embed::PackageArchiveError;
 #[cfg(feature = "system-downloader")]
 pub use typst_embed::SystemDownloader;
 #[cfg(feature = "download")]
@@ -93,6 +102,8 @@ pub use typst_embed::{
     HtmlArtifact, PageImage, PageImageOptions, PageImagesArtifact, PdfArtifact, RenderArtifact,
     RenderFormat,
 };
+#[cfg(feature = "archive")]
+pub use typst_embed::{PackageArchive, PackageArchiveError, PackageArchiveLimits};
 pub use typst_embed::{PackageBundle, PackageBundleBuilder, PackageBundleError, PackageSpec};
 pub use typst_embed::{
     PackageDependencyObservation, PackageDependencyTarget, RenderError,

@@ -17,13 +17,10 @@ web = [
     "dep:dioxus-code",
     "dep:dioxus-code-editor",
     "dep:dioxus-sdk-time",
-    "dep:js-sys",
     "dep:serde_json",
-    "dep:wasm-bindgen",
-    "dep:wasm-bindgen-futures",
     "dep:web-sys",
     "diotypst/archive",
-    "diotypst/dioxus",
+    "diotypst/live",
     "diotypst/html",
     "diotypst/pack",
     "diotypst/page-images",
@@ -99,24 +96,13 @@ dioxus-code-editor = { version = "0.1.2", default-features = false, optional = t
 dioxus-sdk-time = { version = "0.7", optional = true }
 
 dioxus-server = { version = "0.7", optional = true }
-js-sys = { version = "0.3", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 # Client-side validation of the JSON System Inputs example.
 serde_json = { version = "1", optional = true }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"], optional = true }
-wasm-bindgen = { version = "0.2", optional = true }
-wasm-bindgen-futures = { version = "0.4", optional = true }
 
-# Not used directly: enables the web-sys cargo features (notably `Location`)
-# that `dioxus-web` 0.7 relies on without enabling them itself.
-web-sys = { version = "0.3", features = [
-    "Blob",
-    "Document",
-    "Element",
-    "Location",
-    "Response",
-    "Window",
-], optional = true }
+# `dioxus-web` 0.7 relies on `Location` without enabling it itself.
+web-sys = { version = "0.3", features = ["Location"], optional = true }
 
 # Cloudflare Worker backend: static assets plus the package proxy route.
 worker = { version = "0.8", optional = true }

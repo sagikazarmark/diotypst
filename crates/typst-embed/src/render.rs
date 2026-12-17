@@ -1,30 +1,27 @@
-#[cfg(feature = "html")]
-use crate::artifact::HtmlArtifact;
-#[cfg(feature = "page-images")]
-use crate::artifact::PageImageOptions;
-#[cfg(feature = "pdf")]
-use crate::artifact::PdfArtifact;
-#[cfg(feature = "page-images")]
-use crate::artifact::{PageImage, PageImagesArtifact};
-use crate::artifact::{RenderArtifact, RenderFormat};
-use crate::diagnostics::RenderDiagnostic;
 #[cfg(any(feature = "pdf", feature = "page-images", feature = "html"))]
-use crate::diagnostics::to_render_diagnostics;
+use crate::Compilation;
+#[cfg(feature = "svg")]
+use crate::SvgPage;
 use crate::observe::RecordingWorld;
-use crate::{PackageSpec, Project, ProjectValidationError, ProjectWorld, RenderEnvironment};
-use typst::World;
-#[cfg(any(feature = "pdf", feature = "page-images", feature = "html"))]
-use typst::diag::SourceDiagnostic;
-#[cfg(any(feature = "pdf", feature = "page-images", feature = "html"))]
-use typst::foundations::Output;
+#[cfg(any(feature = "pdf", feature = "html"))]
+use crate::to_render_diagnostics;
+#[cfg(feature = "html")]
+use crate::{HtmlArtifact, HtmlDocument, compile_html};
+use crate::{
+    PackageSpec, Project, ProjectValidationError, ProjectWorld, RenderArtifact, RenderDiagnostic,
+    RenderEnvironment, RenderFormat,
+};
+#[cfg(feature = "page-images")]
+use crate::{PageImage, PageImageOptions, PageImagesArtifact};
+#[cfg(any(feature = "pdf", feature = "page-images", feature = "svg"))]
+use crate::{PagedDocument, compile_paged};
 #[cfg(feature = "pdf")]
-use typst::foundations::Smart;
+use crate::{PdfArtifact, PdfOptions};
+use typst::World;
 #[cfg(feature = "page-images")]
 use typst::utils::Scalar;
 #[cfg(feature = "html")]
-use typst_html::{HtmlDocument, HtmlOptions};
-#[cfg(any(feature = "pdf", feature = "page-images"))]
-use typst_layout::PagedDocument;
+use typst_html::HtmlOptions;
 
 /// Render a Typst Project to a PDF artifact.
 #[cfg(feature = "pdf")]
@@ -40,15 +37,21 @@ pub fn render_pdf(
 /// Render a Complete Typst World to a PDF artifact.
 #[cfg(feature = "pdf")]
 pub fn render_pdf_world(world: &dyn World) -> Result<PdfArtifact, RenderError> {
-    let document: PagedDocument = compile_document(world)?;
-    let bytes = typst_pdf::pdf(
-        &document,
-        &typst_pdf::PdfOptions {
-            ident: Smart::Auto,
-            ..typst_pdf::PdfOptions::default()
-        },
-    )
-    .map_err(|diagnostics| RenderError::Diagnostics(to_render_diagnostics(world, diagnostics)))?;
+    render_compiled(compile_paged(world), |document| {
+        export_pdf(world, document, &PdfOptions::default())
+    })
+}
+
+/// Export an existing paged document. Supply the original, unmodified world
+/// to locate PDF export errors. [`PdfOptions::default`] uses automatic identification.
+#[cfg(feature = "pdf")]
+pub fn export_pdf(
+    world: &dyn World,
+    document: &PagedDocument,
+    options: &PdfOptions,
+) -> Result<PdfArtifact, RenderError> {
+    let bytes = typst_pdf::pdf(document, options)
+        .map_err(|errors| RenderError::Diagnostics(to_render_diagnostics(world, errors)))?;
 
     Ok(PdfArtifact { bytes })
 }
@@ -71,7 +74,18 @@ pub fn render_page_images_world(
     world: &dyn World,
     options: PageImageOptions,
 ) -> Result<PageImagesArtifact, RenderError> {
-    let document: PagedDocument = compile_document(world)?;
+    render_compiled(compile_paged(world), |document| {
+        export_page_images(document, options)
+    })
+}
+
+/// Export one PNG per page without recompiling. For a resolution in pixels
+/// per inch, use `PageImageOptions::new(ppi / 72.0)`.
+#[cfg(feature = "page-images")]
+pub fn export_page_images(
+    document: &PagedDocument,
+    options: PageImageOptions,
+) -> Result<PageImagesArtifact, RenderError> {
     let render_options = typst_render::RenderOptions {
         pixel_per_pt: Scalar::new(options.pixel_per_pt() as f64),
         ..typst_render::RenderOptions::default()
@@ -98,6 +112,35 @@ pub fn render_page_images_world(
     Ok(PageImagesArtifact { pages })
 }
 
+/// Export one SVG per page in document order without recompiling.
+#[cfg(feature = "svg")]
+pub fn export_svg(document: &PagedDocument) -> Vec<SvgPage> {
+    document.pages().iter().map(export_svg_page).collect()
+}
+
+/// Export just one page, for callers that reuse unchanged page images.
+#[cfg(feature = "svg")]
+pub fn export_svg_page(page: &typst_layout::Page) -> SvgPage {
+    export_svg_page_with_options(page, &crate::SvgOptions::default())
+}
+
+/// Export one page with explicit SVG settings. Dimensions include any rendered bleed.
+#[cfg(feature = "svg")]
+pub fn export_svg_page_with_options(
+    page: &typst_layout::Page,
+    options: &crate::SvgOptions,
+) -> SvgPage {
+    let mut size = page.frame.size();
+    if options.render_bleed {
+        size += page.bleed.sum_by_axis();
+    }
+    SvgPage {
+        svg: typst_svg::svg(page, options),
+        width_pt: size.x.to_pt(),
+        height_pt: size.y.to_pt(),
+    }
+}
+
 /// Render a Typst Project to a self-contained semantic HTML artifact.
 #[cfg(feature = "html")]
 pub fn render_html(
@@ -112,11 +155,18 @@ pub fn render_html(
 /// Render a Complete Typst World to a self-contained semantic HTML artifact.
 #[cfg(feature = "html")]
 pub fn render_html_world(world: &dyn World) -> Result<HtmlArtifact, RenderError> {
-    let document: HtmlDocument = compile_document(world)?;
-    let html =
-        typst_html::html(&document, &HtmlOptions { pretty: true }).map_err(|diagnostics| {
-            RenderError::Diagnostics(to_render_diagnostics(world, diagnostics))
-        })?;
+    render_compiled(compile_html(world), |document| export_html(world, document))
+}
+
+/// Export semantic HTML from an HTML compilation. Supply the original,
+/// unmodified world to locate HTML export errors.
+#[cfg(feature = "html")]
+pub fn export_html(
+    world: &dyn World,
+    document: &HtmlDocument,
+) -> Result<HtmlArtifact, RenderError> {
+    let html = typst_html::html(document, &HtmlOptions { pretty: true })
+        .map_err(|errors| RenderError::Diagnostics(to_render_diagnostics(world, errors)))?;
 
     Ok(HtmlArtifact { html })
 }
@@ -232,7 +282,7 @@ impl PackageDependencyObservation {
 /// replace an explicit package list on a template because Typst imports can be dynamic or target-specific.
 ///
 /// The preflight compiles for the given target, so its backend must be part of this
-/// build: the Paged target needs the `pdf` or `page-images` feature, the Html target
+/// build: the Paged target needs `pdf`, `page-images`, or `svg`, the Html target
 /// needs `html`. Absent backends report [`RenderError::UnsupportedTarget`].
 pub fn observe_package_dependencies(
     project: &Project,
@@ -257,7 +307,12 @@ pub fn observe_package_dependencies(
 /// For HTML preflight, the supplied world must enable Typst's HTML feature, just like raw HTML rendering.
 /// The target's backend must be part of this build; see [`observe_package_dependencies`].
 #[cfg_attr(
-    not(any(feature = "pdf", feature = "page-images", feature = "html")),
+    not(any(
+        feature = "pdf",
+        feature = "page-images",
+        feature = "svg",
+        feature = "html"
+    )),
     allow(unused_variables, unreachable_code)
 )]
 pub fn observe_package_dependencies_world(
@@ -265,15 +320,19 @@ pub fn observe_package_dependencies_world(
     target: PackageDependencyTarget,
 ) -> Result<PackageDependencyObservation, RenderError> {
     let world = RecordingWorld::new(world);
-    let (compile_succeeded, diagnostics) = match target {
-        #[cfg(any(feature = "pdf", feature = "page-images"))]
-        PackageDependencyTarget::Paged => compile_for_observation::<PagedDocument>(&world),
+    let result = match target {
+        #[cfg(any(feature = "pdf", feature = "page-images", feature = "svg"))]
+        PackageDependencyTarget::Paged => compile_paged(&world).map(|c| c.warnings),
         #[cfg(feature = "html")]
-        PackageDependencyTarget::Html => compile_for_observation::<HtmlDocument>(&world),
+        PackageDependencyTarget::Html => compile_html(&world).map(|c| c.warnings),
         #[allow(unreachable_patterns)]
         target => return Err(RenderError::UnsupportedTarget { target }),
     };
 
+    let (compile_succeeded, diagnostics) = match result {
+        Ok(warnings) => (true, warnings),
+        Err(diagnostics) => (false, diagnostics),
+    };
     Ok(PackageDependencyObservation {
         packages: world.observed_packages(),
         diagnostics,
@@ -308,10 +367,10 @@ pub enum RenderError {
 
     /// The preflight target's backend is not part of this build.
     ///
-    /// The Paged target needs the `pdf` or `page-images` feature; the Html target needs `html`.
+    /// The Paged target needs `pdf`, `page-images`, or `svg`; the Html target needs `html`.
     #[error(
         "this build has no render backend for the `{target}` preflight target; the paged target \
-         needs the `pdf` or `page-images` feature, and the html target needs `html`"
+         needs `pdf`, `page-images`, or `svg`, and the html target needs `html`"
     )]
     UnsupportedTarget {
         /// The requested preflight target.
@@ -319,54 +378,24 @@ pub enum RenderError {
     },
 }
 
+// Only one-shot rendering treats font fallback as fatal. Keep every diagnostic
+// on failure, including warnings that preceded an exporter error.
 #[cfg(any(feature = "pdf", feature = "page-images", feature = "html"))]
-fn compile_document<D>(world: &dyn World) -> Result<D, RenderError>
-where
-    D: Output,
-{
-    let warned = typst::compile::<D>(world);
-    let missing_font_warnings = warned
-        .warnings
-        .into_iter()
-        .filter(is_missing_font_warning)
-        .collect::<Vec<_>>();
-
-    if !missing_font_warnings.is_empty() {
-        return Err(RenderError::Diagnostics(to_render_diagnostics(
-            world,
-            missing_font_warnings,
-        )));
+fn render_compiled<D, A>(
+    compilation: Result<Compilation<D>, Vec<RenderDiagnostic>>,
+    export: impl FnOnce(&D) -> Result<A, RenderError>,
+) -> Result<A, RenderError> {
+    let Compilation { document, warnings } = compilation.map_err(RenderError::Diagnostics)?;
+    if warnings.iter().any(|d| d.missing_font().is_some()) {
+        return Err(RenderError::Diagnostics(warnings));
     }
-
-    warned
-        .output
-        .map_err(|diagnostics| RenderError::Diagnostics(to_render_diagnostics(world, diagnostics)))
-}
-
-#[cfg(any(feature = "pdf", feature = "page-images", feature = "html"))]
-fn compile_for_observation<D>(world: &dyn World) -> (bool, Vec<RenderDiagnostic>)
-where
-    D: Output,
-{
-    let warned = typst::compile::<D>(world);
-    let mut diagnostics = warned.warnings.into_iter().collect::<Vec<_>>();
-    let compile_succeeded = match warned.output {
-        Ok(_) => true,
-        Err(errors) => {
-            diagnostics.extend(errors);
-            false
+    match export(&document) {
+        Err(RenderError::Diagnostics(mut errors)) => {
+            errors.extend(warnings);
+            Err(RenderError::Diagnostics(errors))
         }
-    };
-
-    (compile_succeeded, to_render_diagnostics(world, diagnostics))
-}
-
-#[cfg(any(feature = "pdf", feature = "page-images", feature = "html"))]
-fn is_missing_font_warning(diagnostic: &SourceDiagnostic) -> bool {
-    diagnostic
-        .message
-        .to_string()
-        .starts_with("unknown font family:")
+        result => result,
+    }
 }
 
 #[cfg(test)]
@@ -376,7 +405,7 @@ mod tests {
     #[allow(unused_imports)]
     use crate::FontSet;
 
-    // Guards the string coupling in is_missing_font_warning: Typst reports missing fonts
+    // Guards the string coupling in missing_font: Typst reports missing fonts
     // as a warning whose message this crate matches by prefix. If a Typst upgrade changes
     // the message, this test fails instead of missing fonts silently rendering as tofu.
     #[cfg(feature = "pdf")]
@@ -398,7 +427,7 @@ mod tests {
             diagnostics
                 .iter()
                 .any(|diagnostic| diagnostic.message().starts_with("unknown font family:")),
-            "Typst's missing-font message changed; update is_missing_font_warning: {diagnostics:?}"
+            "Typst's missing-font message changed; update missing_font: {diagnostics:?}"
         );
     }
 

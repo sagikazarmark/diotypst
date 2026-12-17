@@ -20,10 +20,11 @@ page-images = ["typst-embed/page-images"]
 html = ["typst-embed/html"]
 bundled-fonts = ["typst-embed/bundled-fonts"]
 dioxus = ["dep:dioxus", "dioxus/html", "dioxus/macro"]
+live = ["dioxus", "dioxus/mounted", "dep:typst-session"]
 serde = ["dep:serde", "typst-embed/serde"]
 server = ["dep:axum", "serde"]
 # Parse verbatim Typst Universe `.tar.gz` archives into Package Bundles (wasm-safe).
-archive = ["typst-embed/archive"]
+archive = ["typst-embed/archive", "typst-package-source/browser"]
 # Serve unpacked packages from Typst CLI-style package directories (native).
 fs-packages = ["typst-embed/fs-packages"]
 # Download packages from a Typst Universe-style registry (native).
@@ -45,6 +46,7 @@ lazy-packages = ["typst-embed/lazy-packages"]
 [dependencies]
 typst-embed = { workspace = true }
 typst-package-source = { workspace = true }
+typst-session = { workspace = true, features = ["driver"], optional = true }
 
 axum = { version = "0.8", default-features = false, features = ["json"], optional = true }
 dioxus = { version = "0.7", default-features = false, features = ["hooks", "signals"], optional = true }
@@ -53,6 +55,7 @@ thiserror = { workspace = true }
 typst = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

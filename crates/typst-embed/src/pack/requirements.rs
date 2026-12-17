@@ -37,15 +37,17 @@ pub struct ExternalFontRequirement {
 }
 
 impl ExternalFontRequirement {
-    pub(super) fn new(
-        container_digest: [u8; 32],
-        families: Vec<String>,
-        face_indices: Vec<u32>,
-    ) -> Self {
+    pub(super) fn from_pack(requirement: &typst_pack::font::Requirement) -> Self {
+        let mut families = Vec::new();
+        for face in &requirement.faces {
+            if !families.contains(&face.family) {
+                families.push(face.family.clone());
+            }
+        }
         Self {
-            container_digest,
+            container_digest: *requirement.digest.as_bytes(),
             families,
-            face_indices,
+            face_indices: requirement.faces.iter().map(|face| face.index).collect(),
         }
     }
 
@@ -73,11 +75,8 @@ pub(super) fn package_tree_digest(bundle: &PackageBundle) -> Result<[u8; 32], Pr
             spec: bundle.spec().clone(),
         });
     }
-    let tree = typst_pack::package::Tree::new(bundle.files()).map_err(|error| {
-        ProjectPackError::Archive {
-            message: error.to_string(),
-        }
-    })?;
+    let tree = typst_pack::package::Tree::new(bundle.files())
+        .map_err(|error| super::archive_error(&error))?;
     Ok(*tree.digest().as_bytes())
 }
 

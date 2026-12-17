@@ -13,6 +13,7 @@ homepage = "https://github.com/sagikazarmark/diotypst"
 [workspace.dependencies]
 typst-embed = { path = "crates/typst-embed", version = "0.2.0", default-features = false }
 typst-package-source = { path = "crates/typst-package-source", version = "0.2.0" }
+typst-session = { path = "crates/typst-session", version = "0.2.0", default-features = false }
 
 pollster = "1.0"
 serde = { version = "1", features = ["derive", "rc"] }
@@ -23,11 +24,13 @@ thiserror = "2"
 typst = "=0.15.1"
 typst-assets = "=0.15.1"
 typst-html = "=0.15.1"
+typst-ide = "=0.15.1"
 typst-kit = { version = "=0.15.1", default-features = false }
 typst-layout = "=0.15.1"
 typst-library = "=0.15.1"
 typst-pdf = "=0.15.1"
 typst-render = "=0.15.1"
+typst-svg = "=0.15.1"
 typst-syntax = "=0.15.1"
 
 [profile.release]

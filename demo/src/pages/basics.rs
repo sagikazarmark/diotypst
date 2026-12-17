@@ -8,6 +8,7 @@ use crate::components::{
 };
 use crate::examples::editor::EditorExample;
 use crate::examples::json_inputs::JsonInputsExample;
+use crate::examples::live::LiveExample;
 use crate::examples::minimal::MinimalExample;
 use crate::examples::sys_inputs::SysInputsExample;
 
@@ -65,7 +66,7 @@ pub fn Home() -> Element {
                 "Repository & docs",
                 "https://github.com/sagikazarmark/diotypst",
             )),
-            "The workspace is split into typst-embed (Dioxus-independent Project World construction) and diotypst (render hooks, components, downloads, package preparation, and the fullstack server routes). Design terminology lives in CONTEXT.md."
+            "The workspace includes typst-embed for Project Worlds, typst-package-source for packages, typst-session for incremental previews and diotypst for Dioxus integration. Design terminology lives in CONTEXT.md."
         }
     }
 }
@@ -117,6 +118,18 @@ pub fn Editor() -> Element {
             demo: rsx! { EditorExample {} },
             code: rsx! {
                 Code { src: code!("src/examples/editor.rs"), theme: snippet_theme() }
+            },
+        }
+        ExampleSection {
+            title: "One live session, two viewers",
+            intro: rsx! {
+                "Edit the source, click a word to find its byte offset, or zoom one view. Both viewers attach to the same "
+                InlineCode { "Driver" }
+                ". Hide the second view and bring it back after an edit. A broken edit keeps the last good pages visible but disables navigation and export."
+            },
+            demo: rsx! { LiveExample {} },
+            code: rsx! {
+                Code { src: code!("src/examples/live.rs"), theme: snippet_theme() }
             },
         }
     }

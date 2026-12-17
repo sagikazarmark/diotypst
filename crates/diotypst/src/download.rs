@@ -107,6 +107,59 @@ pub struct DownloadFile {
 }
 
 impl DownloadFile {
+    /// Wrap application-provided bytes for the same browser download path.
+    pub fn from_bytes(
+        filename: impl Into<String>,
+        media_type: &'static str,
+        bytes: impl Into<Vec<u8>>,
+    ) -> Self {
+        Self {
+            filename: filename.into(),
+            media_type,
+            bytes: bytes.into(),
+        }
+    }
+
+    /// Save one page directly, or multiple pages in a store-only ZIP32 archive.
+    ///
+    /// For example, `("report", "svg", "image/svg+xml", &pages)` produces
+    /// `report.svg` or `report-pages.zip` containing `report-01.svg`, etc.
+    /// The stem and extension must be file name components, not paths.
+    pub fn from_pages(
+        stem: &str,
+        extension: &str,
+        media_type: &'static str,
+        pages: &[impl AsRef<[u8]>],
+    ) -> Result<Self, DownloadError> {
+        if [stem, extension].iter().any(|part| {
+            part.is_empty() || part.contains(['/', '\\', ':']) || part.contains(char::is_control)
+        }) {
+            return Err(DownloadError::InvalidFilename);
+        }
+        match pages {
+            [] => Err(DownloadError::Unavailable),
+            [page] => Ok(Self::from_bytes(
+                format!("{stem}.{extension}"),
+                media_type,
+                page.as_ref(),
+            )),
+            _ => {
+                let width = pages.len().to_string().len().max(2);
+                let entries = pages.iter().enumerate().map(|(index, page)| {
+                    (
+                        format!("{stem}-{:0width$}.{extension}", index + 1),
+                        page.as_ref(),
+                    )
+                });
+                Ok(Self::from_bytes(
+                    format!("{stem}-pages.zip"),
+                    "application/zip",
+                    zip_store_entries(entries)?,
+                ))
+            }
+        }
+    }
+
     /// Create a Download File from a runtime-selected Render Artifact.
     pub fn from_render_artifact(
         filename: impl Into<String>,
@@ -134,20 +187,12 @@ impl DownloadFile {
 
     /// Create a Download File from a PDF artifact.
     pub fn from_pdf(filename: impl Into<String>, pdf: &PdfArtifact) -> Self {
-        Self {
-            filename: filename.into(),
-            media_type: "application/pdf",
-            bytes: pdf.bytes().to_vec(),
-        }
+        Self::from_bytes(filename, "application/pdf", pdf.bytes())
     }
 
     /// Create a Download File from a PNG Page Image.
     pub fn from_page_image(filename: impl Into<String>, page_image: &PageImage) -> Self {
-        Self {
-            filename: filename.into(),
-            media_type: "image/png",
-            bytes: page_image.bytes().to_vec(),
-        }
+        Self::from_bytes(filename, "image/png", page_image.bytes())
     }
 
     /// Create a Download File from multiple PNG Page Images as a ZIP archive.
@@ -168,13 +213,9 @@ impl DownloadFile {
             .iter()
             .enumerate()
             .map(|(index, page_image)| (format!("page-{}.png", index + 1), page_image.bytes()));
-        let bytes = zip_store_entries(entries);
+        let bytes = zip_store_entries(entries).expect("Page Image Archive exceeds ZIP32 limits");
 
-        Self {
-            filename: filename.into(),
-            media_type: "application/zip",
-            bytes,
-        }
+        Self::from_bytes(filename, "application/zip", bytes)
     }
 
     /// Create a `.typk` Download File from a Project Pack.
@@ -187,11 +228,11 @@ impl DownloadFile {
         filename: impl Into<String>,
         pack: &crate::ProjectPack,
     ) -> Result<Self, crate::ProjectPackError> {
-        Ok(Self {
-            filename: filename.into(),
-            media_type: "application/octet-stream",
-            bytes: pack.to_bytes()?,
-        })
+        Ok(Self::from_bytes(
+            filename,
+            "application/octet-stream",
+            pack.to_bytes()?,
+        ))
     }
 
     /// Return the suggested download filename.
@@ -214,6 +255,14 @@ impl DownloadFile {
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum DownloadError {
+    /// A page archive entry would not be a plain file name.
+    #[error("invalid page filename")]
+    InvalidFilename,
+
+    /// The pages cannot be represented in a ZIP32 archive.
+    #[error("page archive exceeds ZIP32 limits")]
+    ArchiveTooLarge,
+
     /// No suitable Render Artifact is available for the requested download.
     #[error("no render artifact is available for the requested download")]
     Unavailable,
@@ -306,11 +355,21 @@ struct ZipEntryMetadata {
     local_header_offset: u32,
 }
 
-fn zip_store_entries<'a>(entries: impl IntoIterator<Item = (String, &'a [u8])>) -> Vec<u8> {
+fn zip_store_entries<'a>(
+    entries: impl IntoIterator<Item = (String, &'a [u8])>,
+) -> Result<Vec<u8>, DownloadError> {
     let mut output = Vec::new();
     let mut metadata = Vec::new();
+    let mut total_size = 22_u64; // end of central directory
 
     for (name, bytes) in entries {
+        total_size += 30 + 46 + 2 * name.len() as u64 + bytes.len() as u64;
+        if metadata.len() == u16::MAX as usize
+            || name.len() > u16::MAX as usize
+            || total_size > (u32::MAX as u64).min(isize::MAX as u64)
+        {
+            return Err(DownloadError::ArchiveTooLarge);
+        }
         let crc32 = crc32(bytes);
         let size = zip_u32(bytes.len(), "Page Image Archive entry size");
         let local_header_offset = zip_u32(output.len(), "Page Image Archive local header offset");
@@ -344,7 +403,12 @@ fn zip_store_entries<'a>(entries: impl IntoIterator<Item = (String, &'a [u8])>) 
         central_directory_offset,
     );
 
-    output
+    Ok(output)
+}
+
+// Bit 11 identifies UTF-8 filenames in both ZIP headers.
+fn filename_flags(name: &str) -> u16 {
+    if name.is_ascii() { 0 } else { 1 << 11 }
 }
 
 fn write_zip_local_file_header(output: &mut Vec<u8>, name: &str, crc32: u32, size: u32) {
@@ -352,7 +416,7 @@ fn write_zip_local_file_header(output: &mut Vec<u8>, name: &str, crc32: u32, siz
 
     push_u32_le(output, 0x0403_4b50);
     push_u16_le(output, 20);
-    push_u16_le(output, 0);
+    push_u16_le(output, filename_flags(name));
     push_u16_le(output, 0);
     push_u16_le(output, 0);
     push_u16_le(output, 0);
@@ -370,7 +434,7 @@ fn write_zip_central_directory_header(output: &mut Vec<u8>, entry: &ZipEntryMeta
     push_u32_le(output, 0x0201_4b50);
     push_u16_le(output, 20);
     push_u16_le(output, 20);
-    push_u16_le(output, 0);
+    push_u16_le(output, filename_flags(&entry.name));
     push_u16_le(output, 0);
     push_u16_le(output, 0);
     push_u16_le(output, 0);

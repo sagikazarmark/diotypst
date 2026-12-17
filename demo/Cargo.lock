@@ -976,13 +976,10 @@ dependencies = [
  "dioxus-code-editor",
  "dioxus-sdk-time",
  "dioxus-server",
- "js-sys",
  "serde",
  "serde_json",
  "tokio",
  "typst-package-source",
- "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
  "worker",
 ]
@@ -1042,12 +1039,14 @@ version = "0.2.0"
 dependencies = [
  "axum",
  "dioxus",
+ "futures-util",
  "js-sys",
  "serde",
  "thiserror 2.0.18",
  "typst",
  "typst-embed",
  "typst-package-source",
+ "typst-session",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -3660,6 +3659,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "pollster"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e9b9cf600136f5b976fbc5727d58c26e1ecab8ee23088d44ef1c7af793550ab"
+
+[[package]]
 name = "polycool"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5382,12 +5387,14 @@ dependencies = [
  "thiserror 2.0.18",
  "typst",
  "typst-html",
+ "typst-ide",
  "typst-kit",
  "typst-layout",
  "typst-pack",
  "typst-package-source",
  "typst-pdf",
  "typst-render",
+ "typst-svg",
 ]
 
 [[package]]
@@ -5431,6 +5438,25 @@ dependencies = [
  "typst-timing",
  "typst-utils",
  "unicode-math-class",
+]
+
+[[package]]
+name = "typst-ide"
+version = "0.15.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ffbba2bc8bb6b08410e4ee6f8ca04f12e79c9f42d37d03b0776870a8920c08b"
+dependencies = [
+ "comemo",
+ "ecow",
+ "indexmap",
+ "rustc-hash 2.1.3",
+ "serde",
+ "typst",
+ "typst-eval",
+ "typst-html",
+ "typst-layout",
+ "typst-utils",
+ "unscanny",
 ]
 
 [[package]]
@@ -5575,9 +5601,9 @@ dependencies = [
 
 [[package]]
 name = "typst-pack"
-version = "0.8.0"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aeec7262373269a36fc0aca33247db02fbe96773ae9ff2895f768291da74ddc5"
+checksum = "38d7085af8c1ffe5c52a8b92b203ccfcca5f2f4485d4233364989244e5d13085"
 dependencies = [
  "ecow",
  "serde",
@@ -5601,6 +5627,7 @@ version = "0.2.0"
 dependencies = [
  "env_proxy",
  "flate2",
+ "js-sys",
  "rustls",
  "rustls-native-certs",
  "rustls-pki-types",
@@ -5611,6 +5638,9 @@ dependencies = [
  "typst-library",
  "typst-syntax",
  "ureq",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]
@@ -5682,6 +5712,22 @@ dependencies = [
  "typst-macros",
  "typst-timing",
  "typst-utils",
+]
+
+[[package]]
+name = "typst-session"
+version = "0.2.0"
+dependencies = [
+ "comemo",
+ "gloo-timers",
+ "pollster",
+ "thiserror 2.0.18",
+ "tokio",
+ "typst",
+ "typst-embed",
+ "typst-ide",
+ "wasm-bindgen-futures",
+ "web-time",
 ]
 
 [[package]]

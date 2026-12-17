@@ -43,10 +43,13 @@ assert!(pdf.bytes().starts_with(b"%PDF-"));
 - `dioxus` (default): the Dioxus-facing render API: Render Sessions, the `Typst`
   component, and `TypstProvider`. Turn it off with `default-features = false` for
   server-only or non-Dioxus builds.
+- `live`: enables `dioxus` and `typst-session/driver` for [live pages](#live-pages).
+  No downloader, bundled fonts, pack, PDF or raster exporter required.
 - `serde`: serializable projects, environments, and Package Policies.
 - `server`: the Axum-compatible Server Render Route and package proxy router.
 - `archive` (wasm-safe): parse verbatim Typst Universe `.tar.gz` archives into Package
-  Bundles.
+  Bundles. On wasm32 this also re-exports `FetchPackageSource` from
+  `typst-package-source` (its `browser` feature).
 - `fs-packages` (native): serve unpacked packages from Typst CLI-style package
   directories.
 - `download` (native): download packages from a Typst Universe-style registry.
@@ -59,7 +62,7 @@ assert!(pdf.bytes().starts_with(b"%PDF-"));
   one downloader or the other; enabling `system-downloader` anywhere in the build brings
   OpenSSL back through Cargo feature unification.
 - `pack` (wasm-safe): read and write portable `.typk` Project Pack archives (pack format
-  version 2, typst-pack 0.6). Reads are bounded by typst-pack's default decode limits
+  version 2). Reads are bounded by typst-pack's default decode limits
   (512 MiB archive, 100,000 members, 256 MiB per member, 2 GiB expanded content); bound
   untrusted input yourself before reading it.
 - `vendor` (native): pre-download verbatim package archives for embedding.
@@ -382,6 +385,11 @@ assert!(html.as_str().contains("Vendored in the pack."));
 
 `ProjectPack::render_environment` is the self-contained shortcut. For deliberately unvendored resources, `pack.render_environment_from(&base)` uses matching packages and fonts from an existing Render Environment, verifies their exact identities, preserves its Render Date and System Inputs, and excludes undeclared ambient resources. `ProjectPack::environment_builder` accepts Package Bundles, font containers, and Render Context separately for custom preparation flows. `ProjectPackBuilder::external_package_bundle` and `ProjectPackBuilder::external_font_file` establish external resource identities (SHA-256) without storing their bytes in the pack. Fonts are packed and required as whole containers. Packs use format version 2; archives written by typst-pack 0.5 or earlier are rejected rather than migrated.
 
+To save edits, keep the imported pack and call `pack.with_project(project)?.to_bytes()?`.
+This preserves metadata and exact requirements even when external resources are unavailable.
+See [editing a pack](../typst-embed/README.md#editing-a-pack) for metadata edits and
+dependency replacement.
+
 ## Dioxus And Server Flows
 
 Render Capabilities are opt-in features forwarded to typst-embed: `pdf`, `page-images`, and
@@ -451,6 +459,83 @@ let router = axum::Router::new().merge(diotypst::server_render_download_router()
 
 The route accepts a `ServerRenderRequest` containing a Typst Project, a Render Environment, the requested download format, and a suggested filename; with the `serde` feature the project and environment are validated while deserializing the request. It renders through an explicit Project World and returns downloadable PDF (`application/pdf`), Page Image (`image/png`), or Page Image Archive (`application/zip`) responses. HTML artifacts are rejected as unsupported downloads.
 
+### Live pages
+
+Use `diotypst` with `features = ["live", "bundled-fonts"]` and Dioxus 0.7.
+Keep the `Driver` with the project. Each mounted panel can subscribe independently,
+or pass one `ReadSignal<LivePreview>` down to share encoded images too.
+
+```rust,no_run
+# #[cfg(feature = "live")]
+# mod example {
+use diotypst::{LivePage, PageZoom, Project, RenderEnvironment, use_live_preview, use_live_session};
+use diotypst::typst_session::{Driver, Session};
+use dioxus::prelude::*;
+
+#[component]
+fn App() -> Element {
+    let driver = use_live_session(|| {
+        let project = Project::from_source("First\n#pagebreak()\nSecond");
+        Session::new(RenderEnvironment::default().world(project).unwrap())
+    });
+    rsx! {
+        Panel { driver: driver.clone(), zoom: PageZoom::FitWidth }
+        Panel { driver, zoom: PageZoom::Scale(0.5) }
+    }
+}
+
+#[component]
+fn Panel(driver: Driver, zoom: PageZoom) -> Element {
+    let preview = use_live_preview(&driver);
+    let view = preview.read();
+    rsx! {
+        if view.state.is_stale() { "Out of date" }
+        for page in view.pages.iter() {
+            LivePage { key: "{page.index}", page: page.clone(), zoom }
+        }
+    }
+}
+# }
+```
+
+`use_live_session` runs its initializer once, compiles dirty inputs synchronously
+for first paint and SSR, then starts the driver. Already have a `Driver`? Go
+straight to `use_live_preview(&driver)`. It reads `driver.state()` synchronously
+and never compiles. For synchronous external first paint call `session.compile()`
+before `Driver::new(session)` or `Driver::with_packages(session, source)`.
+Use only that driver's package loop. Send edits through `driver.update`; dropping
+one panel releases its subscription. The last handle drop or `driver.shutdown()`
+ends the session. Replacing the driver prop switches subscriptions.
+
+Each `LivePage` renders a non-draggable SVG **image**, with a positioned parent
+for children. Give it a `class`, supply a toolbar and choose `PageZoom::FitWidth`,
+`FitPage` (a size container), or `Scale(1.0)` for 96 CSS pixels per inch.
+`page.overlay_style(x, y, width, height)` uses image points, including bleed;
+pass `None` for a CSS-sized dimension. Use `pointer-events:none` on passive
+markers. To preserve editor focus, pass
+`onmousedown: move |event: MouseEvent| event.prevent_default()`.
+`onclick` delivers `PageClick { generation, point, modifiers }` only
+for current pages. Use `driver.query(click.generation, move |layout|
+layout.jump_from_click(click.point)).await` and discard `None`. Similarly gate
+exports on `view.state.current_generation()` and use the exact queried layout.
+See the [two-view demo](../../demo/src/examples/live.rs) for edits, navigation,
+overlays, and single or multipage SVG downloads.
+
+### Browser resources
+
+`standard_font_names()` iterates Typst's 17 standard font filenames in bundled
+order. On wasm32, `load_browser_fonts(standard_font_names().map(|name|
+format!("/fonts/{name}"))).await` returns ordered file bytes for
+`FontSet::from_font_files`. Alternatively pass your own sequence of asset URLs;
+the loader preserves that order and reports failures with the offending URL.
+Load optional fallbacks separately. Native apps keep their explicit font policy.
+
+`DownloadFile::from_bytes(filename, media_type, bytes)` accepts app-generated
+files. `DownloadFile::from_pages("report", "svg", "image/svg+xml", &pages)`
+returns a plain file or a ZIP of numbered pages. Pass either to
+`trigger_browser_download(&file)` on wasm32. The original PNG archive API still
+always creates a ZIP.
+
 ## Demo
 
 The [demo](https://github.com/sagikazarmark/diotypst/tree/main/demo) is a Dioxus app that shows the headless API in a UI shell. The web build renders semantic HTML through an explicit Render Now action or an opt-in debounced live preview, then prepares client-side PDF and Page Image Archive downloads. The server build posts Typst Project input to a Server Render Route for PDF and Page Image Archive downloads. It deploys as a Cloudflare Worker serving the static SPA plus the package proxy.
@@ -468,6 +553,8 @@ dx serve --fullstack \
 
 ## Related Crates
 
+- [`typst-session`](../typst-session/README.md): headless incremental previews and
+  navigation, re-exported as `diotypst::typst_session` with `live`.
 - [`typst-embed`](https://crates.io/crates/typst-embed): the Dioxus-independent core that
   constructs Project Worlds from explicit Typst Projects, Package Bundles, Font Sets,
   and render dates, and renders them to artifacts. `diotypst` depends on it and
@@ -476,7 +563,7 @@ dx serve --fullstack \
   package-acquisition tier (Package Sources, Bundles, and Policies), re-exported
   through `typst-embed`.
 
-Re-exported items are part of this crate's public API, and the three crates are released
+Re-exported items are part of this crate's public API, and the four crates are released
 in lockstep at one version, so a `diotypst` type is the same type as its `typst-embed` or
 `typst-package-source` original. Both crates are also re-exported whole, so anything not
 lifted to the root is reachable as `diotypst::typst_embed::…` or

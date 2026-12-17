@@ -1,16 +1,12 @@
 //! Router and app-wide Typst provider configuration.
 
-#[cfg(target_arch = "wasm32")]
-use diotypst::FontSet;
 use diotypst::{
     FetchPackageSource, GatedPackages, RenderEnvironment, SharedPackageSource, TypstProvider,
     TypstProviderDefaults,
 };
+#[cfg(target_arch = "wasm32")]
+use diotypst::{FontSet, load_browser_fonts, standard_font_names};
 use dioxus::prelude::*;
-#[cfg(target_arch = "wasm32")]
-use wasm_bindgen::JsCast;
-#[cfg(target_arch = "wasm32")]
-use wasm_bindgen_futures::JsFuture;
 
 use crate::components::{DemoFooter, DemoHeader, Sidebar, SidebarNavLink, SidebarNavSection};
 use crate::demo_package_policy;
@@ -19,64 +15,9 @@ use crate::pages::*;
 const STYLE: Asset = asset!("/build/style.css");
 
 #[cfg(target_arch = "wasm32")]
-const FONT_URLS: &[&str] = &[
-    "/fonts/LibertinusSerif-Regular.otf",
-    "/fonts/LibertinusSerif-Bold.otf",
-    "/fonts/LibertinusSerif-Italic.otf",
-    "/fonts/LibertinusSerif-BoldItalic.otf",
-    "/fonts/LibertinusSerif-Semibold.otf",
-    "/fonts/LibertinusSerif-SemiboldItalic.otf",
-    "/fonts/NewCMMath-Bold.otf",
-    "/fonts/NewCMMath-Book.otf",
-    "/fonts/NewCMMath-Regular.otf",
-    "/fonts/NewCM10-Regular.otf",
-    "/fonts/NewCM10-Bold.otf",
-    "/fonts/NewCM10-Italic.otf",
-    "/fonts/NewCM10-BoldItalic.otf",
-    "/fonts/DejaVuSansMono-Bold.ttf",
-    "/fonts/DejaVuSansMono-BoldOblique.ttf",
-    "/fonts/DejaVuSansMono-Oblique.ttf",
-    "/fonts/DejaVuSansMono.ttf",
-];
-
-#[cfg(target_arch = "wasm32")]
 async fn load_font_set() -> Result<FontSet, String> {
-    let window = web_sys::window().ok_or_else(|| "browser window is unavailable".to_owned())?;
-    let requests = js_sys::Array::new();
-    for url in FONT_URLS {
-        requests.push(&window.fetch_with_str(url));
-    }
-
-    let responses = JsFuture::from(js_sys::Promise::all(&requests))
-        .await
-        .map_err(|error| format!("font fetch failed: {error:?}"))?;
-    let responses = js_sys::Array::from(&responses);
-    let buffers = js_sys::Array::new();
-
-    for (url, response) in FONT_URLS.iter().zip(responses.iter()) {
-        let response: web_sys::Response = response
-            .dyn_into()
-            .map_err(|_| format!("font fetch for {url} did not return a Response"))?;
-        if !response.ok() {
-            return Err(format!(
-                "font fetch for {url} returned HTTP {}",
-                response.status()
-            ));
-        }
-        let buffer = response
-            .array_buffer()
-            .map_err(|error| format!("reading font {url} failed: {error:?}"))?;
-        buffers.push(&buffer.into());
-    }
-
-    let buffers = JsFuture::from(js_sys::Promise::all(&buffers))
-        .await
-        .map_err(|error| format!("reading fonts failed: {error:?}"))?;
-    Ok(FontSet::from_font_files(
-        js_sys::Array::from(&buffers)
-            .iter()
-            .map(|buffer| js_sys::Uint8Array::new(&buffer).to_vec()),
-    ))
+    let urls = standard_font_names().map(|name| format!("/fonts/{name}"));
+    load_browser_fonts(urls).await.map(FontSet::from_font_files)
 }
 
 fn provider_defaults(environment: RenderEnvironment) -> TypstProviderDefaults {

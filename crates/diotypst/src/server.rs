@@ -112,6 +112,10 @@ impl axum::response::IntoResponse for RenderDownloadError {
                 axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE
             }
             Self::Download(DownloadError::Unavailable) => axum::http::StatusCode::NOT_FOUND,
+            Self::Download(DownloadError::InvalidFilename) => axum::http::StatusCode::BAD_REQUEST,
+            Self::Download(DownloadError::ArchiveTooLarge) => {
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY
+            }
         };
 
         (status, format!("{self:?}")).into_response()

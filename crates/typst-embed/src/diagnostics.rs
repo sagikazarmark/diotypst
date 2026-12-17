@@ -1,16 +1,30 @@
 use crate::observe::{file_id_package, file_id_path};
-use typst::diag::SourceDiagnostic;
-use typst::syntax::VirtualPath;
+use std::ops::Range;
+use typst::diag::{Severity, SourceDiagnostic};
+use typst::syntax::{DiagSpanKind, VirtualPath};
 use typst::{World, WorldExt};
+
+/// Typst's original severity, before any application policy is applied.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DiagnosticSeverity {
+    /// A fatal error.
+    Error,
+    /// A non-fatal warning.
+    Warning,
+}
 
 /// A Typst diagnostic surfaced through the render interface.
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RenderDiagnostic {
+    severity: DiagnosticSeverity,
     message: String,
+    hints: Vec<String>,
     #[cfg_attr(feature = "serde", serde(serialize_with = "serialize_project_path"))]
     project_path: Option<VirtualPath>,
     source_identity: Option<RenderSourceIdentity>,
+    byte_range: Option<Range<usize>>,
     source_range: Option<RenderSourceRange>,
 }
 
@@ -27,9 +41,29 @@ where
 }
 
 impl RenderDiagnostic {
+    /// Return the original severity, even for warnings that one-shot rendering rejects.
+    pub fn severity(&self) -> DiagnosticSeverity {
+        self.severity
+    }
+
     /// Return the diagnostic message.
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    /// Return Typst's hints in the order they were reported.
+    pub fn hints(&self) -> &[String] {
+        &self.hints
+    }
+
+    /// Return the family reported by an unknown-font warning, if any.
+    pub fn missing_font(&self) -> Option<&str> {
+        if self.severity != DiagnosticSeverity::Warning {
+            return None;
+        }
+        self.message
+            .strip_prefix("unknown font family:")
+            .map(str::trim_start)
     }
 
     /// Return the Project Path this diagnostic points to, when available.
@@ -42,7 +76,14 @@ impl RenderDiagnostic {
         self.source_identity.as_ref()
     }
 
-    /// Return the source range this diagnostic points to, when available.
+    /// Zero-based, half-open UTF-8 byte offsets within the identified file,
+    /// including any leading byte order mark.
+    /// A byte range can be known even when source lines are unavailable.
+    pub fn byte_range(&self) -> Option<Range<usize>> {
+        self.byte_range.clone()
+    }
+
+    /// Return the line and column range when the source is available.
     pub fn source_range(&self) -> Option<RenderSourceRange> {
         self.source_range
     }
@@ -68,7 +109,10 @@ impl RenderSourceIdentity {
     }
 }
 
-/// A zero-based source range for a render diagnostic.
+/// A zero-based, end-exclusive source range. Columns count Unicode scalar
+/// values (Rust `char`s), not bytes, UTF-16 code units, or display cells.
+/// In `é🙂 #oops`, `oops` occupies columns `4..8` and bytes `8..12`.
+/// Add one to each line and column only when formatting for display.
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RenderSourceRange {
@@ -100,25 +144,69 @@ impl RenderSourceRange {
     }
 }
 
-// Only the render backends convert Typst diagnostics; a build without any Render
-// Capability never compiles documents.
-#[cfg_attr(
-    not(any(feature = "pdf", feature = "page-images", feature = "html")),
-    allow(dead_code)
-)]
-pub(crate) fn to_render_diagnostics(
+/// Locate compiler or exporter messages against the exact world that produced
+/// the document. Resolve spans before editing it: a fresh parse of the same
+/// text need not have the same span identities.
+pub fn to_render_diagnostics(
     world: &dyn World,
     diagnostics: impl IntoIterator<Item = SourceDiagnostic>,
 ) -> Vec<RenderDiagnostic> {
     diagnostics
         .into_iter()
-        .map(|diagnostic| RenderDiagnostic {
-            message: diagnostic.message.to_string(),
-            project_path: diagnostic_project_path(&diagnostic),
-            source_identity: diagnostic_source_identity(&diagnostic),
-            source_range: diagnostic_source_range(world, &diagnostic),
+        .map(|diagnostic| {
+            let mut byte_range = world.range(diagnostic.span);
+            let source_range = byte_range
+                .as_mut()
+                .and_then(|range| locate_source(world, &diagnostic, range));
+            RenderDiagnostic {
+                severity: match diagnostic.severity {
+                    Severity::Error => DiagnosticSeverity::Error,
+                    Severity::Warning => DiagnosticSeverity::Warning,
+                },
+                message: diagnostic.message.to_string(),
+                hints: diagnostic
+                    .hints
+                    .iter()
+                    .map(|hint| hint.v.to_string())
+                    .collect(),
+                project_path: diagnostic_project_path(&diagnostic),
+                source_identity: diagnostic_source_identity(&diagnostic),
+                byte_range,
+                source_range,
+            }
         })
         .collect()
+}
+
+fn locate_source(
+    world: &dyn World,
+    diagnostic: &SourceDiagnostic,
+    file_range: &mut Range<usize>,
+) -> Option<RenderSourceRange> {
+    let id = diagnostic.span.id()?;
+    let source = world.source(id).ok()?;
+    let mut range = file_range.clone();
+    // typst-kit strips the BOM from Source, but not from World::file. Numbered
+    // spans index Source, whereas external diagnostics already index the file.
+    const BOM: &[u8] = b"\xef\xbb\xbf";
+    if let Ok(file) = world.file(id)
+        && file.len() == source.text().len() + BOM.len()
+        && file.starts_with(BOM)
+    {
+        if matches!(diagnostic.span.get(), DiagSpanKind::Number { .. }) {
+            *file_range = range.start + BOM.len()..range.end + BOM.len();
+        } else {
+            range = range.start.saturating_sub(BOM.len())..range.end.saturating_sub(BOM.len());
+        }
+    }
+    let (start_line, start_column) = source.lines().byte_to_line_column(range.start)?;
+    let (end_line, end_column) = source.lines().byte_to_line_column(range.end)?;
+    Some(RenderSourceRange {
+        start_line,
+        start_column,
+        end_line,
+        end_column,
+    })
 }
 
 fn diagnostic_project_path(diagnostic: &SourceDiagnostic) -> Option<VirtualPath> {
@@ -136,24 +224,5 @@ fn diagnostic_source_identity(diagnostic: &SourceDiagnostic) -> Option<RenderSou
     Some(RenderSourceIdentity {
         package: file_id_package(id).map(|package| package.to_string()),
         path: file_id_path(id),
-    })
-}
-
-fn diagnostic_source_range(
-    world: &dyn World,
-    diagnostic: &SourceDiagnostic,
-) -> Option<RenderSourceRange> {
-    let span = diagnostic.span;
-    let id = span.id()?;
-    let byte_range = world.range(span)?;
-    let source = world.source(id).ok()?;
-    let (start_line, start_column) = source.lines().byte_to_line_column(byte_range.start)?;
-    let (end_line, end_column) = source.lines().byte_to_line_column(byte_range.end)?;
-
-    Some(RenderSourceRange {
-        start_line,
-        start_column,
-        end_line,
-        end_column,
     })
 }
