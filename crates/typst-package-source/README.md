@@ -106,6 +106,8 @@ let bundle = source.resolve(&"@preview/example:1.0.0".parse()?).await?;
 `proxy()` uses `/typst/packages`; the server enforces its own policy.
 `universe()` uses `https://packages.typst.org` and `with_base_url` accepts
 a mirror. Direct requests require CORS. Denied specs make no request.
+The browser cancels downloads that exceed the default archive limit (512 MiB),
+even when the response omits `Content-Length`.
 
 ## Inspect an upload
 

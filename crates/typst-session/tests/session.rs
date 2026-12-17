@@ -313,6 +313,31 @@ fn generated_runs_external_links_and_internal_destinations() {
 }
 
 #[test]
+fn generated_text_respects_foreground_shapes_and_images() {
+    let text = r#"#place(top + left, text(weight: "bold", sys.inputs.name))"#;
+    for (foreground, target) in [
+        ("rect(width: 60pt, height: 30pt, fill: red)", Some("rect")),
+        ("rect(width: 60pt, height: 30pt, stroke: 0.1pt)", None),
+        (
+            r#"image(bytes("<svg xmlns='http://www.w3.org/2000/svg' width='60' height='30'><rect width='60' height='30'/></svg>"), format: "svg")"#,
+            Some("image"),
+        ),
+    ] {
+        let doc = format!("{text}\n#place(top + left, {foreground})");
+        let mut s = session(&doc);
+        assert_eq!(s.compile().errors, 0, "{:?}", s.snapshot().diagnostics);
+        let jump = click_run(current(&s), "Ada");
+        match (target, &jump) {
+            (Some(name), Jump::Source { offset, .. }) => {
+                assert_eq!(*offset, doc.find(name).unwrap())
+            }
+            (None, Jump::Text(value)) => assert_eq!(value, "Ada"),
+            _ => panic!("{foreground}: {jump:?}"),
+        }
+    }
+}
+
+#[test]
 fn same_size_package_changes_invalidate_layout_and_report_exact_misses() {
     let spec = "@preview/greet:0.1.0".parse().unwrap();
     let mut s = session(

@@ -1,9 +1,9 @@
 use crate::Layout;
 use typst::World;
 use typst::introspection::PagedPosition;
-use typst::layout::{Abs, Frame, FrameItem, Point};
+use typst::layout::{Abs, Frame, FrameItem, Point, Size};
 use typst::syntax::{RootedPath, Source, VirtualPath, VirtualRoot};
-use typst::visualize::FillRule;
+use typst::visualize::{Curve, CurveItem, FillRule, Geometry, Shape};
 use typst_ide::Jump as IdeJump;
 
 /// A point measured from the top left of an SVG image in typographic points.
@@ -101,10 +101,15 @@ impl Layout<'_> {
     }
 }
 
-// Follow the same stacking, clip and transform rules as typst-ide. Stop at
-// the first glyph even when backed by source: a lower run must not win.
+// Follow typst-ide's stacking, clip and transform rules. A foreground hit
+// must stop the search even when it occurs inside a nested group.
 fn generated_text(frame: &Frame, click: Point) -> Option<&str> {
-    fn hit(frame: &Frame, click: Point) -> Option<(&str, bool)> {
+    enum Hit<'a> {
+        Generated(&'a str),
+        Other,
+    }
+
+    fn hit(frame: &Frame, click: Point) -> Option<Hit<'_>> {
         for &(mut pos, ref item) in frame.items().rev() {
             match item {
                 FrameItem::Group(group) => {
@@ -117,25 +122,67 @@ fn generated_text(frame: &Frame, click: Point) -> Option<&str> {
                         continue;
                     }
                     if let Some(inverse) = group.transform.invert()
-                        && let Some(run) = hit(&group.frame, local.transform_inf(inverse))
+                        && let Some(target) = hit(&group.frame, local.transform_inf(inverse))
                     {
-                        return Some(run);
+                        return Some(target);
                     }
                 }
                 FrameItem::Text(text) if (pos.y - text.size..=pos.y).contains(&click.y) => {
                     for glyph in &text.glyphs {
                         let width = glyph.x_advance.at(text.size);
                         if (pos.x..=pos.x + width).contains(&click.x) {
-                            return Some((&text.text, glyph.span.0.id().is_none()));
+                            return Some(if glyph.span.0.id().is_none() {
+                                Hit::Generated(&text.text)
+                            } else {
+                                Hit::Other
+                            });
                         }
                         pos.x += width;
                     }
+                }
+                FrameItem::Image(_, size, _) if in_rect(click - pos, *size) => {
+                    return Some(Hit::Other);
+                }
+                FrameItem::Shape(shape, _) if hits_shape(shape, click - pos) => {
+                    return Some(Hit::Other);
                 }
                 _ => {}
             }
         }
         None
     }
-    let (text, detached) = hit(frame, click)?;
-    (detached && !text.trim().is_empty()).then_some(text)
+    match hit(frame, click)? {
+        Hit::Generated(text) if !text.trim().is_empty() => Some(text),
+        _ => None,
+    }
+}
+
+fn in_rect(point: Point, size: Size) -> bool {
+    (Abs::zero()..=size.x).contains(&point.x) && (Abs::zero()..=size.y).contains(&point.y)
+}
+
+// Match the IDE's fill and stroke tests, not the shape's bounding box:
+// text in the hollow center of an outline is still clickable.
+fn hits_shape(shape: &Shape, point: Point) -> bool {
+    if shape.fill.is_some()
+        && match &shape.geometry {
+            Geometry::Line(_) => false,
+            Geometry::Rect(size) => in_rect(point, *size),
+            Geometry::Curve(curve) => curve.contains(shape.fill_rule, point),
+        }
+    {
+        return true;
+    }
+    let Some(stroke) = &shape.stroke else {
+        return false;
+    };
+    if stroke.thickness.approx_empty() {
+        return false;
+    }
+    let curve = match &shape.geometry {
+        Geometry::Line(to) => &Curve(vec![CurveItem::Line(*to)]),
+        Geometry::Rect(size) => &Curve::rect(*size),
+        Geometry::Curve(curve) => curve,
+    };
+    curve.stroke_contains(stroke, point)
 }

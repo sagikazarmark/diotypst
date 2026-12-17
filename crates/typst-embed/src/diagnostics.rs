@@ -1,7 +1,7 @@
 use crate::observe::{file_id_package, file_id_path};
 use std::ops::Range;
 use typst::diag::{Severity, SourceDiagnostic};
-use typst::syntax::VirtualPath;
+use typst::syntax::{DiagSpanKind, VirtualPath};
 use typst::{World, WorldExt};
 
 /// Typst's original severity, before any application policy is applied.
@@ -76,7 +76,8 @@ impl RenderDiagnostic {
         self.source_identity.as_ref()
     }
 
-    /// Zero-based, half-open UTF-8 byte offsets within the identified file.
+    /// Zero-based, half-open UTF-8 byte offsets within the identified file,
+    /// including any leading byte order mark.
     /// A byte range can be known even when source lines are unavailable.
     pub fn byte_range(&self) -> Option<Range<usize>> {
         self.byte_range.clone()
@@ -153,18 +154,10 @@ pub fn to_render_diagnostics(
     diagnostics
         .into_iter()
         .map(|diagnostic| {
-            let byte_range = world.range(diagnostic.span);
-            let source_range = byte_range.as_ref().and_then(|range| {
-                let source = world.source(diagnostic.span.id()?).ok()?;
-                let (start_line, start_column) = source.lines().byte_to_line_column(range.start)?;
-                let (end_line, end_column) = source.lines().byte_to_line_column(range.end)?;
-                Some(RenderSourceRange {
-                    start_line,
-                    start_column,
-                    end_line,
-                    end_column,
-                })
-            });
+            let mut byte_range = world.range(diagnostic.span);
+            let source_range = byte_range
+                .as_mut()
+                .and_then(|range| locate_source(world, &diagnostic, range));
             RenderDiagnostic {
                 severity: match diagnostic.severity {
                     Severity::Error => DiagnosticSeverity::Error,
@@ -183,6 +176,37 @@ pub fn to_render_diagnostics(
             }
         })
         .collect()
+}
+
+fn locate_source(
+    world: &dyn World,
+    diagnostic: &SourceDiagnostic,
+    file_range: &mut Range<usize>,
+) -> Option<RenderSourceRange> {
+    let id = diagnostic.span.id()?;
+    let source = world.source(id).ok()?;
+    let mut range = file_range.clone();
+    // typst-kit strips the BOM from Source, but not from World::file. Numbered
+    // spans index Source, whereas external diagnostics already index the file.
+    const BOM: &[u8] = b"\xef\xbb\xbf";
+    if let Ok(file) = world.file(id)
+        && file.len() == source.text().len() + BOM.len()
+        && file.starts_with(BOM)
+    {
+        if matches!(diagnostic.span.get(), DiagSpanKind::Number { .. }) {
+            *file_range = range.start + BOM.len()..range.end + BOM.len();
+        } else {
+            range = range.start.saturating_sub(BOM.len())..range.end.saturating_sub(BOM.len());
+        }
+    }
+    let (start_line, start_column) = source.lines().byte_to_line_column(range.start)?;
+    let (end_line, end_column) = source.lines().byte_to_line_column(range.end)?;
+    Some(RenderSourceRange {
+        start_line,
+        start_column,
+        end_line,
+        end_column,
+    })
 }
 
 fn diagnostic_project_path(diagnostic: &SourceDiagnostic) -> Option<VirtualPath> {

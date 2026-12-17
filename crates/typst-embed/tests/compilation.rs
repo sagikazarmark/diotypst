@@ -96,6 +96,21 @@ fn fallback_is_a_warning_and_does_not_hide_unrelated_errors() {
 }
 
 #[test]
+fn bom_counts_for_file_bytes_but_not_source_columns() {
+    use typst::{World, diag::SourceDiagnostic, syntax::DiagSpan};
+
+    let world = world("\u{feff}#oops");
+    let errors = compile_paged(&world).unwrap_err();
+    let raw = SourceDiagnostic::warning(DiagSpan::from_range(world.main(), 4..8), "raw");
+    let external = to_render_diagnostics(&world, [raw]);
+    for diagnostic in [&errors[0], &external[0]] {
+        assert_eq!(diagnostic.byte_range(), Some(4..8));
+        let range = diagnostic.source_range().unwrap();
+        assert_eq!((range.start_column(), range.end_column()), (1, 5));
+    }
+}
+
+#[test]
 fn package_errors_use_package_relative_bytes_and_unicode_columns() {
     let bundle = PackageBundle::builder("@preview/example:1.2.3".parse().unwrap())
         .file(

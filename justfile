@@ -53,7 +53,10 @@ demo-fonts:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    mapfile -t fonts < ../crates/diotypst/src/fonts.txt
+    fonts=()
+    while IFS= read -r font || [[ -n "$font" ]]; do
+        fonts+=("$font")
+    done < ../crates/diotypst/src/fonts.txt
 
     prefix="typst-assets-{{ typst_assets_version }}/files/fonts"
 

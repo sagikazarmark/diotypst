@@ -312,6 +312,35 @@ fn retry_once_then_acquire_transitive_imports() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn temporary_overrides_preserve_acquired_bundles_for_persistence() {
+    pollster::block_on(async {
+        let (tx, mut calls) = mpsc::unbounded_channel();
+        let d = Driver::with_packages(session(IMPORT), Arc::new(Controlled(tx)));
+        let mut updates = d.subscribe();
+        let (_, reply) = calls.recv().await.unwrap();
+        let remote = bundle("outer", "#let value = [Remote]");
+        reply.send(Ok(remote.clone())).unwrap();
+        let acquired = settled(&mut updates).await;
+        assert_eq!(&*acquired.resolved, &[remote]);
+
+        let manual = bundle("outer", "#let value = [Manual]");
+        d.update(move |s| {
+            s.replace_package_overrides(PackageBundleSet::from_bundles([manual]).unwrap());
+        })
+        .unwrap();
+        assert_eq!(settled(&mut updates).await.resolved, acquired.resolved);
+
+        d.update(|s| s.replace_package_overrides(PackageBundleSet::new()))
+            .unwrap();
+        let restored = settled(&mut updates).await;
+        assert!(restored.current_generation().is_some());
+        assert_eq!(restored.resolved, acquired.resolved);
+        assert!(calls.try_recv().is_err());
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn manual_packages_and_shutdown_cancel_pending_resolution() {
     pollster::block_on(replacement_and_shutdown());
 }

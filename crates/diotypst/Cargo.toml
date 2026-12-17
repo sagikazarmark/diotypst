@@ -20,7 +20,7 @@ page-images = ["typst-embed/page-images"]
 html = ["typst-embed/html"]
 bundled-fonts = ["typst-embed/bundled-fonts"]
 dioxus = ["dep:dioxus", "dioxus/html", "dioxus/macro"]
-live = ["dioxus", "dep:typst-session"]
+live = ["dioxus", "dioxus/mounted", "dep:typst-session"]
 serde = ["dep:serde", "typst-embed/serde"]
 server = ["dep:axum", "serde"]
 # Parse verbatim Typst Universe `.tar.gz` archives into Package Bundles (wasm-safe).

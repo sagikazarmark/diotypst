@@ -70,14 +70,10 @@ impl Packages {
         let missing = &session.state.missing_packages;
         self.pending.retain(|spec, _| missing.contains(spec));
         let env = session.world().environment();
-        self.resolved.retain(|bundle| {
-            env.package_bundle(bundle.spec()) == Some(bundle)
-                && session
-                    .world()
-                    .package_overrides()
-                    .get(bundle.spec())
-                    .is_none()
-        });
+        // Overrides only shadow the base environment; its bundles are still
+        // available for persistence and become active again when unshadowed.
+        self.resolved
+            .retain(|bundle| env.package_bundle(bundle.spec()) == Some(bundle));
         for spec in self.retries.drain(..) {
             if missing.contains(&spec) {
                 self.failures.remove(&spec);

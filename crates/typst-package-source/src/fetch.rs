@@ -1,11 +1,13 @@
 //! Browser-side package downloading for World Preparation.
 
 use crate::{
-    PackageBundle, PackagePolicy, PackageResolveError, PackageResolveFuture, PackageSource,
-    PackageSpec, SERVER_PACKAGE_PROXY_BASE, UNIVERSE_REGISTRY_URL, package_archive_url,
+    PackageArchiveLimits, PackageBundle, PackagePolicy, PackageResolveError, PackageResolveFuture,
+    PackageSource, PackageSpec, SERVER_PACKAGE_PROXY_BASE, UNIVERSE_REGISTRY_URL,
+    package_archive_url,
 };
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
+use web_sys::{ReadableStreamDefaultReader, ReadableStreamReadResult};
 
 /// A Package Source downloading verbatim `.tar.gz` archives with the browser `fetch` API.
 ///
@@ -102,13 +104,36 @@ async fn fetch_bytes(url: &str, spec: &PackageSpec) -> Result<Vec<u8>, PackageRe
         status => return Err(retrieval(format!("registry responded with HTTP {status}"))),
     }
 
-    let buffer = JsFuture::from(
-        response
-            .array_buffer()
-            .map_err(|error| retrieval(format!("reading response failed: {error:?}")))?,
-    )
-    .await
-    .map_err(|error| retrieval(format!("reading response failed: {error:?}")))?;
-
-    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+    let Some(body) = response.body() else {
+        return Ok(Vec::new());
+    };
+    let read_error = |error| retrieval(format!("reading response failed: {error:?}"));
+    let reader = ReadableStreamDefaultReader::new(&body).map_err(read_error)?;
+    let limit = PackageArchiveLimits::default().max_archive_bytes;
+    let mut bytes = Vec::new();
+    loop {
+        let result: ReadableStreamReadResult = JsFuture::from(reader.read())
+            .await
+            .map_err(read_error)?
+            .unchecked_into();
+        if result.get_done() == Some(true) {
+            return Ok(bytes);
+        }
+        // Fetch yields Uint8Array chunks. Check their actual size before
+        // copying into Wasm: Content-Length may be missing or encoded.
+        let chunk = result
+            .get_value()
+            .dyn_into::<js_sys::Uint8Array>()
+            .map_err(read_error)?;
+        let start = bytes.len();
+        if start as u64 + u64::from(chunk.length()) > limit {
+            let _ = JsFuture::from(reader.cancel()).await;
+            return Err(PackageResolveError::Malformed {
+                spec: spec.clone(),
+                message: format!("archive exceeds {limit} bytes"),
+            });
+        }
+        bytes.resize(start + chunk.length() as usize, 0);
+        chunk.copy_to(&mut bytes[start..]);
+    }
 }
