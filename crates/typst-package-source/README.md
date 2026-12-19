@@ -19,7 +19,7 @@ backend, including on wasm.
 
 ```toml
 [dependencies]
-typst-package-source = "0.1"
+typst-package-source = "0.3"
 ```
 
 ## Quick Start
@@ -98,9 +98,10 @@ On wasm32, use `typst-package-source` directly with `features = ["browser"]`:
 use typst_package_source::{FetchPackageSource, PackagePolicy, PackageSource};
 
 let source = FetchPackageSource::proxy().with_policy(
-    PackagePolicy::deny_all().allow("@preview/example".parse()?),
+    PackagePolicy::deny_all().allow("@preview/example".parse().expect("valid pattern")),
 );
-let bundle = source.resolve(&"@preview/example:1.0.0".parse()?).await?;
+let spec = "@preview/example:1.0.0".parse().expect("valid spec");
+let bundle = source.resolve(&spec).await?;
 ```
 
 `proxy()` uses `/typst/packages`; the server enforces its own policy.
@@ -171,8 +172,8 @@ standalone acquisition or upload handling.
 
 Licensed under either of
 
-- Apache License, Version 2.0 ([LICENSE-APACHE](../../LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
-- MIT license ([LICENSE-MIT](../../LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
+- Apache License, Version 2.0 ([LICENSE-APACHE](https://github.com/sagikazarmark/diotypst/blob/main/LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](https://github.com/sagikazarmark/diotypst/blob/main/LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
 
 at your option.
 

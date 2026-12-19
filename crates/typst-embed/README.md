@@ -11,7 +11,7 @@ This crate owns the target-agnostic path from an explicit Typst Project and Rend
 
 ```toml
 [dependencies]
-typst-embed = "0.2"
+typst-embed = "0.3"
 ```
 
 ## Quick Start
@@ -145,7 +145,7 @@ assert!(pages[0].svg.starts_with("<svg"));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-Run the [example](examples/compile_once.rs) from the workspace to write `scaled.pdf` and
+Run the [example](https://github.com/sagikazarmark/diotypst/blob/main/crates/typst-embed/examples/compile_once.rs) from the workspace to write `scaled.pdf` and
 `scaled.svg` to `target/exports`, both from the same 100 × 50 pt page:
 
 ```sh
@@ -332,8 +332,8 @@ documentation, design terminology, and live examples.
 
 Licensed under either of
 
-- Apache License, Version 2.0 ([LICENSE-APACHE](../../LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
-- MIT license ([LICENSE-MIT](../../LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
+- Apache License, Version 2.0 ([LICENSE-APACHE](https://github.com/sagikazarmark/diotypst/blob/main/LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](https://github.com/sagikazarmark/diotypst/blob/main/LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
 
 at your option.
 

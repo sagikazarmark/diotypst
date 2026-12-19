@@ -8,6 +8,15 @@ explicit fonts, inputs, date and package bundles.
 
 ## One owner, two views
 
+This example uses Typst's standard fonts. Omit `typst-assets` if you supply
+your own font bytes.
+
+```toml
+[dependencies]
+typst-session = "0.3"
+typst-assets = { version = "=0.15.1", features = ["fonts"] }
+```
+
 ```rust
 use typst_session::{Session, PagePoint};
 use typst_session::typst_embed::{FontSet, Project, RenderEnvironment};
@@ -72,7 +81,7 @@ incremental source; reparsing the same text can assign different spans.
 
 ## Scheduled previews (`driver` feature)
 
-Enable `features = ["driver"]` on `typst-session` (workspace 0.2.0, Rust 1.92+,
+Enable `features = ["driver"]` on `typst-session` (Rust 1.92+,
 Typst 0.15.1). No async runtime is required. Native builds use one session
 thread. On `wasm32-unknown-unknown` the driver batches edits across browser input
 events. It schedules compilation after 8 ms without an edit or 100 ms from the

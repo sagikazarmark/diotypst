@@ -39,11 +39,11 @@ host filesystem or fetches packages implicitly.
 
 ## Quick Start
 
-Add the flagship crate with the capabilities your Dioxus app needs:
+To render a PDF with Typst's standard fonts, add:
 
 ```toml
 [dependencies]
-diotypst = { version = "0.1", features = ["bundled-fonts", "html"] }
+diotypst = { version = "0.3", features = ["bundled-fonts", "pdf"] }
 ```
 
 See the [`diotypst` Quick Start](crates/diotypst/README.md#quick-start) for a complete
