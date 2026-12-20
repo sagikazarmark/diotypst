@@ -11,7 +11,7 @@ Rendering is explicit end to end: a reusable Render Environment supplies Package
 
 ```toml
 [dependencies]
-diotypst = { version = "0.1", features = ["bundled-fonts", "pdf"] }
+diotypst = { version = "0.3", features = ["bundled-fonts", "pdf"] }
 ```
 
 ## Quick Start
@@ -387,7 +387,7 @@ assert!(html.as_str().contains("Vendored in the pack."));
 
 To save edits, keep the imported pack and call `pack.with_project(project)?.to_bytes()?`.
 This preserves metadata and exact requirements even when external resources are unavailable.
-See [editing a pack](../typst-embed/README.md#editing-a-pack) for metadata edits and
+See [editing a pack](https://docs.rs/typst-embed/latest/typst_embed/#editing-a-pack) for metadata edits and
 dependency replacement.
 
 ## Dioxus And Server Flows
@@ -518,7 +518,7 @@ markers. To preserve editor focus, pass
 for current pages. Use `driver.query(click.generation, move |layout|
 layout.jump_from_click(click.point)).await` and discard `None`. Similarly gate
 exports on `view.state.current_generation()` and use the exact queried layout.
-See the [two-view demo](../../demo/src/examples/live.rs) for edits, navigation,
+See the [two-view demo](https://github.com/sagikazarmark/diotypst/blob/main/demo/src/examples/live.rs) for edits, navigation,
 overlays, and single or multipage SVG downloads.
 
 ### Browser resources
@@ -553,7 +553,7 @@ dx serve --fullstack \
 
 ## Related Crates
 
-- [`typst-session`](../typst-session/README.md): headless incremental previews and
+- [`typst-session`](https://crates.io/crates/typst-session): headless incremental previews and
   navigation, re-exported as `diotypst::typst_session` with `live`.
 - [`typst-embed`](https://crates.io/crates/typst-embed): the Dioxus-independent core that
   constructs Project Worlds from explicit Typst Projects, Package Bundles, Font Sets,
@@ -576,8 +576,8 @@ documentation, design terminology, and live examples.
 
 Licensed under either of
 
-- Apache License, Version 2.0 ([LICENSE-APACHE](../../LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
-- MIT license ([LICENSE-MIT](../../LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
+- Apache License, Version 2.0 ([LICENSE-APACHE](https://github.com/sagikazarmark/diotypst/blob/main/LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](https://github.com/sagikazarmark/diotypst/blob/main/LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
 
 at your option.
 
